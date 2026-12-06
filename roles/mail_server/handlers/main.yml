@@ -5,6 +5,14 @@
     name: opendkim
     state: restarted
 
+# Declared before the reload on purpose: handlers run in the order they are
+# written, and a reload with a stale or missing .db is the one thing this task
+# exists to prevent.
+- name: Build the sender canonical database
+  ansible.builtin.command:
+    cmd: postmap /etc/postfix/sender_canonical
+  changed_when: false
+
 - name: Reload postfix
   ansible.builtin.systemd:
     name: postfix

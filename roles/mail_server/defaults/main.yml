@@ -50,6 +50,13 @@ mail_server_milter: inet:{{ mail_server_milter_host }}:{{ mail_server_milter_por
 # IPv6 addresses MUST be bracketed. `::1/128` is parsed as a dictionary
 # reference ("type:name") and smtpd refuses to start with
 #   fatal: open dictionary: expecting "type:name" form instead of "::1/128"
+# Envelope sender rewrites, applied by cleanup on the way in: a list of
+# {from, to} pairs. The From header is never touched — this only changes who a
+# bounce or a reply goes to, which is the envelope sender, i.e. Return-Path.
+# Bounces from a no-reply address land nowhere by definition, so each sending
+# address points at one mailbox a human reads.
+mail_server_sender_canonical: []
+
 mail_server_networks:
   - 127.0.0.0/8
   - "[::1]/128"

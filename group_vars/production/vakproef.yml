@@ -11,6 +11,12 @@
 vakproef_user: vakproef
 vakproef_base_dir: /opt
 
+# One mailbox catches every bounce. The apex, because bounce@vakproefN... does
+# not land anywhere: the subdomain points at this box and has no mailboxes.
+# Derived from the instances below, so a third customer is one entry and no
+# extra map line to forget.
+vakproef_bounce_address: bounce@markmeijerman.nl
+
 # The deploy workflow SSHes in as this user, so the private half of this key is
 # in that repo's secrets and nowhere else.
 vakproef_deploy_ssh_keys:
@@ -43,6 +49,14 @@ vakproef_ghcr_cred: ""
 vakproef_api_throttle_per_token: 120
 vakproef_api_throttle_per_ip: 60
 vakproef_api_throttle_per_ip_ceiling: 600
+
+# Bounces go to one mailbox, and it is not the no-reply address: that address
+# cannot receive, and a refused DSN is a DSN nobody reads. Built from the
+# instances above, so a third customer needs nothing added here.
+mail_server_sender_canonical: >-
+  {{ vakproef_instances | map(attribute='mail_from_address')
+     | map('community.general.dict_kv', 'from')
+     | map('combine', {'to': vakproef_bounce_address}) | list }}
 
 # Ports and domains first, because the vhosts in websites.yml read them from
 # here too. Each instance below refers to its own pair.

@@ -59,3 +59,10 @@ smtp_destination_concurrency_limit = 2
 
 # Bounce traffic needs a real address to come back to.
 recipient_delimiter = +
+{% if mail_server_sender_canonical %}
+# The envelope sender each sending address is rewritten to; see
+# /etc/postfix/sender_canonical. Without this a bounce to a no-reply address is
+# refused by this very box (the domain points here, and there are no mailboxes).
+sender_canonical_maps = hash:/etc/postfix/sender_canonical
+sender_canonical_classes = envelope_sender
+{% endif %}
