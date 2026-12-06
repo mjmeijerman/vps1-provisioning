@@ -314,6 +314,18 @@ them, and it carries `sp=quarantine`, so an unaligned message from either name
 is quarantined. That is the reason the keys above must exist before the first
 real send.
 
+### Who owns CSP
+
+The application sends its own `Content-Security-Policy` and `X-Frame-Options`,
+and for `vakproef` the app's header is the only one allowed to arrive: nginx
+passes it through and adds its own on top, a browser enforces the **intersection**
+of two CSP headers, and the intersection of the app's policy with the default one
+loses `unsafe-eval` (Filament and Livewire compile Alpine expressions with
+`AsyncFunction`) and `img-src data: blob:` (the SVG icons) — the admin panel
+stops loading. Those two vhosts therefore set `headers_drop`
+(`Content-Security-Policy`, `X-Frame-Options`) and the proxy adds neither. Other
+vhosts keep the defaults; `headers_drop` is per-vhost, not a global switch.
+
 ### Where bounces go
 
 `sender_canonical_maps` rewrites the envelope sender, never the `From` header:

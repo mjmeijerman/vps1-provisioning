@@ -91,10 +91,18 @@ nginx_server_templates_proxies:
     proxy_pass: "127.0.0.1:{{ vakproef1_port }}"
     # The app's own limit is the authority; nginx only has to not be tighter.
     client_max_body_size: "32m"
+    # The app sends its own Content-Security-Policy on every response, and it is
+    # the one that must arrive: Filament compiles Alpine expressions with
+    # AsyncFunction, so the policy needs unsafe-eval, and the icons are data: SVG,
+    # so it needs img-src data: blob:. A second CSP from nginx is intersected with
+    # it and takes both away. Same for X-Frame-Options: DENY, which would block
+    # the app's own same-origin preview frames.
+    headers_drop:
+      - Content-Security-Policy
+      - X-Frame-Options
     headers:
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer
-      X-Frame-Options: DENY
 
   - name: vakproef2
     domains:
@@ -102,10 +110,13 @@ nginx_server_templates_proxies:
     src: "{{ inventory_dir }}/roles/webserver/templates/proxy-https.conf.j2"
     proxy_pass: "127.0.0.1:{{ vakproef2_port }}"
     client_max_body_size: "32m"
+    # Same opt-out as vakproef1: no CSP and no X-Frame-Options from the proxy.
+    headers_drop:
+      - Content-Security-Policy
+      - X-Frame-Options
     headers:
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer
-      X-Frame-Options: DENY
 
 # Sites that are a directory of files and nothing else, pushed there by that
 # project's own deploy script. They are their own list on purpose: the WordPress
