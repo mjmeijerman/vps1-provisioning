@@ -62,7 +62,7 @@ vakproef_instances:
     db_user: vakproef1
     db_pw: "{{ vakproef1_db_pw }}"
     app_key: "{{ vakproef1_app_key }}"
-    mail_from_address: no-reply@vakproef1.markmeijerman.nl
+    mail_from_address: noreply@vakproef1.markmeijerman.nl
     backup_at: "15 2 * * *"
     # The named volume the compose file creates for FILESYSTEM_DISK=local. A
     # volume that does not exist yet is logged and skipped, not an error.
@@ -76,7 +76,7 @@ vakproef_instances:
     db_user: vakproef2
     db_pw: "{{ vakproef2_db_pw }}"
     app_key: "{{ vakproef2_app_key }}"
-    mail_from_address: no-reply@vakproef2.markmeijerman.nl
+    mail_from_address: noreply@vakproef2.markmeijerman.nl
     backup_at: "45 2 * * *"
     upload_volumes:
       - vakproef2_uploads
