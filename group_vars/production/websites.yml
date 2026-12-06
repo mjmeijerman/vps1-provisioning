@@ -79,6 +79,34 @@ nginx_server_templates_proxies:
       Referrer-Policy: no-referrer
       X-Frame-Options: DENY
 
+  # Vakproef (project-x): two instances of one image, each on its own port and
+  # its own subdomain. Port, domain and name come from vakproef_instances in
+  # vakproef.yml, and the vakproef role asserts that every port there has an
+  # entry here — a vhost missing from this list is a domain that never gets a
+  # certificate either.
+  - name: vakproef1
+    domains:
+      - "{{ vakproef1_domain }}"
+    src: "{{ inventory_dir }}/roles/webserver/templates/proxy-https.conf.j2"
+    proxy_pass: "127.0.0.1:{{ vakproef1_port }}"
+    # The app's own limit is the authority; nginx only has to not be tighter.
+    client_max_body_size: "32m"
+    headers:
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      X-Frame-Options: DENY
+
+  - name: vakproef2
+    domains:
+      - "{{ vakproef2_domain }}"
+    src: "{{ inventory_dir }}/roles/webserver/templates/proxy-https.conf.j2"
+    proxy_pass: "127.0.0.1:{{ vakproef2_port }}"
+    client_max_body_size: "32m"
+    headers:
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      X-Frame-Options: DENY
+
 # Sites that are a directory of files and nothing else, pushed there by that
 # project's own deploy script. They are their own list on purpose: the WordPress
 # tasks in the webserver role loop over nginx_server_templates_websites and empty
@@ -187,9 +215,19 @@ knorrespondent_db_password: ~ # Placed in secure.yml
 knorrespondent_db_name: 'knorrespondent'
 knorrespondent_db_user: 'knorrespondent'
 
+# The two Vakproef instances. Their accounts are not created by the list below:
+# they are not localhost accounts, they arrive over a docker bridge, and the
+# vakproef role creates them with their grants in one statement it can audit.
+vakproef1_db_name: 'vakproef1'
+vakproef1_db_user: 'vakproef1'
+vakproef2_db_name: 'vakproef2'
+vakproef2_db_user: 'vakproef2'
+
 mariadb_databases_websites:
   - "{{ instachicks_db_name }}"
   - "{{ knorrespondent_db_name }}"
+  - "{{ vakproef1_db_name }}"
+  - "{{ vakproef2_db_name }}"
 
 mariadb_users_websites:
   - {

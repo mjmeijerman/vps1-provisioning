@@ -1,0 +1,138 @@
+#!/bin/bash
+# Nightly backups for the Vakproef instances. Rendered by Ansible from
+# group_vars/production/vakproef.yml - the instance list lives there.
+#
+#   vakproef-backup                  back every instance up, prune old files
+#   vakproef-backup --rehearsal N    restore the newest dump of instance N into a
+#                                    scratch database, compare it, drop it again
+#
+# Runs as root over the unix socket, where no password sits on disk: the app
+# accounts exist only for hosts in 172/8, so a dump from 127.0.0.1 or ::1 could
+# not authenticate as them even if it wanted to. The database names are baked in
+# from group_vars, so a backup does not depend on the .env being readable.
+
+set -uo pipefail
+umask 027
+
+RETENTION={{ vakproef_backup_retention_days }}
+ROOT={{ vakproef_backup_root }}
+BASEDIR={{ vakproef_base_dir }}
+LOG={{ vakproef_backup_log_dir }}/backup.log
+
+log() { printf '%s %s\n' "$(date -Is)" "$*" >>"$LOG"; }
+
+database_of() { # instance
+    case "$1" in
+{% for i in vakproef_instances %}
+        {{ i.name }}) echo "{{ i.db_name }}" ;;
+{% endfor %}
+        *) echo "" ;;
+    esac
+}
+
+volumes_of() { # instance
+    case "$1" in
+{% for i in vakproef_instances %}
+        {{ i.name }}) echo "{{ i.upload_volumes | join(' ') }}" ;;
+{% endfor %}
+        *) echo "" ;;
+    esac
+}
+
+backup_db() { # name dir database stamp
+    local name=$1 dir=$2 db=$3 stamp=$4
+    local out rc
+    # No --databases on purpose: the dump then carries no CREATE DATABASE or USE
+    # statement, so the rehearsal can load it into a scratch schema without it
+    # writing into the live one.
+    out="$dir/$db-$stamp.sql.gz"
+    if mariadb-dump --single-transaction --quick --routines --events "$db" \
+        2>>"$LOG" | gzip >"$out"; then
+        rc=0
+    else
+        rc=1
+    fi
+    if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
+        log "$name: database dump failed"
+        rm -f "$out"
+        return 1
+    fi
+    log "$name: database $(basename "$out") $(du -h "$out" | cut -f1)"
+}
+
+backup_files() { # name dir stamp
+    local name=$1 dir=$2 stamp=$3 vol src out count=0
+    for vol in $(volumes_of "$name"); do
+        src="/var/lib/docker/volumes/$vol/_data"
+        if [ ! -d "$src" ]; then
+            log "$name: volume $vol does not exist yet, skipped"
+            continue
+        fi
+        out="$dir/$name-$vol-$stamp.tar.gz"
+        if tar -C "$src" -czf "$out" . 2>>"$LOG"; then
+            log "$name: files $(basename "$out") $(du -h "$out" | cut -f1)"
+            count=$((count + 1))
+        else
+            log "$name: tar of $vol failed"
+            rm -f "$out"
+        fi
+    done
+    [ "$count" -gt 0 ] || log "$name: nothing to archive (no upload volume yet)"
+}
+
+prune() { # dir
+    local file
+    while read -r file; do
+        log "pruned $(basename "$file")"
+    done < <(find "$1" -type f \( -name '*.sql.gz' -o -name '*.tar.gz' \) \
+        -mtime +"$RETENTION" -print -delete 2>>"$LOG")
+}
+
+backup_all() {
+    local stamp name db dir
+    stamp=$(date +%Y%m%d-%H%M%S)
+    for name in {% for i in vakproef_instances %}{{ i.name }} {% endfor %}; do
+        db=$(database_of "$name")
+        dir="$ROOT/$name"
+        mkdir -p "$dir" || { log "$name: cannot create $dir"; continue; }
+        backup_db "$name" "$dir" "$db" "$stamp"
+        backup_files "$name" "$dir" "$stamp"
+        prune "$dir"
+    done
+}
+
+rehearsal() { # instance
+    local name=$1 dir="$ROOT/$1" dump scratch expected restored rc
+    dump=$(ls -1t "$dir"/*.sql.gz 2>/dev/null | head -1)
+    if [ -z "$dump" ]; then
+        log "rehearsal $name: no dump in $dir"
+        echo "no dump in $dir"
+        exit 2
+    fi
+    scratch="$name""_rehearsal"
+    expected=$(gunzip -c "$dump" | grep -c '^CREATE TABLE')
+    mariadb -e "DROP DATABASE IF EXISTS \`$scratch\`; CREATE DATABASE \`$scratch\`;"
+    if ! gunzip -c "$dump" | mariadb "$scratch"; then
+        log "rehearsal $name: import of $(basename "$dump") failed"
+        echo "import failed"
+        exit 1
+    fi
+    restored=$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$scratch'")
+    if [ "$expected" -eq "$restored" ]; then
+        rc=0
+        log "rehearsal $name: OK, $restored of $expected tables from $(basename "$dump")"
+        echo "OK: $restored of $expected tables restored from $(basename "$dump")"
+    else
+        rc=1
+        log "rehearsal $name: MISMATCH, dump has $expected tables and the restore has $restored"
+        echo "MISMATCH: dump has $expected, restore has $restored"
+    fi
+    mariadb -e "DROP DATABASE IF EXISTS \`$scratch\`;"
+    exit "$rc"
+}
+
+case "${1:-}" in
+    --rehearsal) rehearsal "${2:?instance name required}";;
+    "") backup_all;;
+    *) echo "usage: $0 [--rehearsal <instance>]" >&2; exit 2;;
+esac

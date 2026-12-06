@@ -1,0 +1,9 @@
+---
+# Per-instance settings (ports, domains, databases, paths) live in
+# group_vars/production/vakproef.yml; this file holds only what is the same for
+# both instances.
+
+vakproef_backup_retention_days: 14
+vakproef_backup_root: /var/backups/vakproef
+vakproef_backup_log_dir: /var/log/vakproef
+vakproef_backup_script: /usr/local/bin/vakproef-backup

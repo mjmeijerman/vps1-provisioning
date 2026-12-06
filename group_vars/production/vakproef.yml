@@ -1,0 +1,82 @@
+---
+# Vakproef (the project-x repo) runs two instances of one image on this box:
+# two databases, two subdomains, one shared Redis. The image is built and
+# deployed by that repo's CI; nothing here clones it, builds it or redeploys it.
+#
+# This file is the single source for the ports, the domains, the database names
+# and the paths. The vhosts in websites.yml read the same list and the role
+# asserts the two agree, so a port cannot change in one place and be forgotten
+# in the other.
+
+vakproef_user: vakproef
+vakproef_base_dir: /opt
+
+# The deploy workflow SSHes in as this user, so the private half of this key is
+# in that repo's secrets and nowhere else.
+vakproef_deploy_ssh_keys:
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6nRrgaylXnnJzQrN6wB4uRo+nTRwD5FoHfUUYP92Hp vakproef-deploy@vps1"
+
+# Both instances and the shared Redis sit on this network. A container on it
+# resolves host.docker.internal to its gateway, which is why the subnet is fixed
+# rather than left to Docker: the compose file's DB_HOST depends on it.
+vakproef_network: vakproef
+vakproef_network_subnet: 172.20.0.0/16
+vakproef_network_gateway: 172.20.0.1
+
+# ADR-0010 leaves Redis unauthenticated on purpose, so it is not published at
+# all — the only way in is a container on the network above. The two instances
+# share it, and each .env carries its own REDIS_PREFIX and HORIZON_PREFIX so
+# their caches and queues cannot land on each other.
+vakproef_redis_image: redis:7.4-alpine
+vakproef_redis_container: vakproef-redis
+vakproef_redis_maxmemory: 96mb
+vakproef_redis_container_memory: 128m
+
+# The pull login for ghcr.io/mjmeijerman/project-x. Empty means no login is
+# installed: fill vakproef_ghcr_cred in the vault and reprovision, or make the
+# package public and leave it empty.
+vakproef_ghcr_user: mjmeijerman
+vakproef_ghcr_cred: ""
+
+# Per-token, per-IP and per-IP-ceiling API throttles. The app's numbers to
+# change; they live here so both instances start from the same one.
+vakproef_api_throttle_per_token: 120
+vakproef_api_throttle_per_ip: 60
+vakproef_api_throttle_per_ip_ceiling: 600
+
+# Ports and domains first, because the vhosts in websites.yml read them from
+# here too. Each instance below refers to its own pair.
+vakproef1_port: 8095
+vakproef1_domain: vakproef1.markmeijerman.nl
+vakproef2_port: 8096
+vakproef2_domain: vakproef2.markmeijerman.nl
+
+# The DB credentials and the two Laravel keys are the only secrets here; they
+# come out of vakproef_secure.yml.
+vakproef_instances:
+  - name: vakproef1
+    app_name: 'Vakproef 1'
+    domain: "{{ vakproef1_domain }}"
+    port: "{{ vakproef1_port }}"
+    db_name: vakproef1
+    db_user: vakproef1
+    db_pw: "{{ vakproef1_db_pw }}"
+    app_key: "{{ vakproef1_app_key }}"
+    mail_from_address: no-reply@vakproef1.markmeijerman.nl
+    backup_at: "15 2 * * *"
+    # The named volume the compose file creates for FILESYSTEM_DISK=local. A
+    # volume that does not exist yet is logged and skipped, not an error.
+    upload_volumes:
+      - vakproef1_uploads
+  - name: vakproef2
+    app_name: 'Vakproef 2'
+    domain: "{{ vakproef2_domain }}"
+    port: "{{ vakproef2_port }}"
+    db_name: vakproef2
+    db_user: vakproef2
+    db_pw: "{{ vakproef2_db_pw }}"
+    app_key: "{{ vakproef2_app_key }}"
+    mail_from_address: no-reply@vakproef2.markmeijerman.nl
+    backup_at: "45 2 * * *"
+    upload_volumes:
+      - vakproef2_uploads

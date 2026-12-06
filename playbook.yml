@@ -24,9 +24,19 @@
     # needs github.com in known_hosts, which is set up here.
     - deploy_account
     - install_docker
+    # After install_docker: it needs the docker group and a running engine, and
+    # it must not be one of install_docker_users, which clones repositories as
+    # its first entry.
+    - vakproef
     - mail_server
     - logging
     - f500.vim
+
+  handlers:
+    - name: Restart MariaDB
+      ansible.builtin.service:
+        name: mariadb
+        state: restarted
 
   tasks:
     - name: Write custom mariadb conf file
@@ -38,6 +48,11 @@
         # The MariaDB config is world-readable on Debian; match that, and say
         # it out loud so a reprovision cannot silently widen it.
         mode: "0644"
+      # bind-address only becomes real after a restart. Without this the file
+      # says 0.0.0.0 and the server keeps listening on 127.0.0.1, which is a
+      # silent difference: every container connection fails and nothing in the
+      # run said so.
+      notify: Restart MariaDB
 
     - name: Copy logrotate configuration
       ansible.builtin.copy:
