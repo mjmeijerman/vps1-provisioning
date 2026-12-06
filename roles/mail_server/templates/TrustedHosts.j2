@@ -6,7 +6,9 @@
 ::1
 localhost
 {{ mail_server_hostname }}
-{{ mail_server_dkim_domain }}
+{% for domain in mail_server_dkim_domains %}
+{{ domain }}
+{% endfor %}
 {% for network in mail_server_trusted_networks %}
 {{ network }}
 {% endfor %}
