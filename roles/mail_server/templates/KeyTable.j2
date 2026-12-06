@@ -1,1 +1,3 @@
-{{ mail_server_dkim_selector }}._domainkey.{{ mail_server_dkim_domain }} {{ mail_server_dkim_domain }}:{{ mail_server_dkim_selector }}:{{ mail_server_opendkim_key_dir }}/{{ mail_server_dkim_selector }}.private
+{% for domain in mail_server_dkim_domains %}
+{{ mail_server_dkim_selector }}._domainkey.{{ domain }} {{ domain }}:{{ mail_server_dkim_selector }}:{{ mail_server_opendkim_key_root }}/{{ domain }}/{{ mail_server_dkim_selector }}.private
+{% endfor %}

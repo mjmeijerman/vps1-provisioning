@@ -39,39 +39,68 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Create the OpenDKIM key directory
+- name: Create the OpenDKIM key directories
   ansible.builtin.file:
-    path: "{{ mail_server_opendkim_key_dir }}"
+    path: "{{ mail_server_opendkim_key_root }}/{{ item }}"
     state: directory
     owner: opendkim
     group: opendkim
     mode: "0750"
+  loop: "{{ mail_server_dkim_domains }}"
 
 # The key is generated once and never regenerated: rotating it means a DNS
 # change and a window where signatures fail, so it must not happen because a
-# playbook ran again.
-- name: Check for an existing DKIM key
+# playbook ran again. Checked per domain, so adding a domain adds a key without
+# touching the ones already published in DNS.
+- name: Check for existing DKIM keys
   ansible.builtin.stat:
-    path: "{{ mail_server_opendkim_key_dir }}/{{ mail_server_dkim_selector }}.private"
+    path: "{{ mail_server_opendkim_key_root }}/{{ item }}/{{ mail_server_dkim_selector }}.private"
     get_checksum: false
-  register: mail_server_dkim_key
+  loop: "{{ mail_server_dkim_domains }}"
+  register: mail_server_dkim_keys
 
-- name: Generate the DKIM key
+- name: Generate the DKIM keys
   ansible.builtin.command:
     cmd: >-
       opendkim-genkey -b {{ mail_server_dkim_bits }} -s {{ mail_server_dkim_selector }}
-      -d {{ mail_server_dkim_domain }} -D {{ mail_server_opendkim_key_dir }}
+      -d {{ item.item }} -D {{ mail_server_opendkim_key_root }}/{{ item.item }}
       -v
-  when: not mail_server_dkim_key.stat.exists
-  changed_when: not mail_server_dkim_key.stat.exists
+  loop: "{{ mail_server_dkim_keys.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not item.stat.exists
+  changed_when: true
   notify: Restart opendkim
 
-- name: Hand the key to OpenDKIM
+- name: Hand the keys to OpenDKIM
   ansible.builtin.file:
-    path: "{{ mail_server_opendkim_key_dir }}/{{ mail_server_dkim_selector }}.private"
+    path: "{{ mail_server_opendkim_key_root }}/{{ item }}/{{ mail_server_dkim_selector }}.private"
     owner: opendkim
     group: opendkim
     mode: "0600"
+  loop: "{{ mail_server_dkim_domains }}"
+
+# The public half is what goes in DNS, and a run that generated a key owes you
+# the record for it: the key exists on the box, the record does not exist in the
+# zone, and nothing on either side says so until mail is already unsigned.
+# Read straight off default.txt, with DH comment and the TXT chunking removed.
+- name: Read the DKIM public keys
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      sed -e 's/; -----.*//' "{{ mail_server_opendkim_key_root }}/{{ item }}/{{ mail_server_dkim_selector }}.txt"
+      | sed -e 's/.*TXT//' | tr -d '"() \t\n'
+    executable: /bin/bash
+  loop: "{{ mail_server_dkim_domains }}"
+  register: mail_server_dkim_records
+  changed_when: false
+
+- name: Print the DKIM records to publish
+  ansible.builtin.debug:
+    msg: '{{ mail_server_dkim_selector }}._domainkey.{{ item.item }}  TXT  "{{ item.stdout }}"'
+  loop: "{{ mail_server_dkim_records.results }}"
+  loop_control:
+    label: "{{ item.item }}"
 
 - name: Create the OpenDKIM runtime directories
   ansible.builtin.file:
@@ -242,12 +271,17 @@
   register: mail_server_mynetworks
   changed_when: false
 
+# SPF and DMARC are per name, not inherited: a record on markmeijerman.nl does
+# nothing for vakproef1.markmeijerman.nl, and a subdomain without its own SPF
+# fails the check on the envelope sender that actually sends it.
 - name: Report the DNS records this configuration expects
   ansible.builtin.debug:
     msg: |
       Publish these, or every mail lands in spam:
-        TXT  {{ mail_server_dkim_selector }}._domainkey.{{ mail_server_dkim_domain }}  (content below)
-        TXT  {{ mail_server_dkim_domain }}          "v=spf1 ip4:{{ mail_server_public_ip }} -all"
-        TXT  _dmarc.{{ mail_server_dkim_domain }}   "v=DMARC1; p=none; rua=mailto:{{ mail_server_dmarc_report }}"
+        TXT  {{ mail_server_dkim_selector }}._domainkey.<each domain below>  (content printed above)
+      {% for domain in mail_server_dkim_domains %}
+        TXT  {{ domain }}  "v=spf1 ip4:{{ mail_server_public_ip }} -all"
+        TXT  _dmarc.{{ domain }}  "v=DMARC1; p=none; rua=mailto:{{ mail_server_dmarc_report }}"
+      {% endfor %}
         PTR  {{ mail_server_public_ip }} -> {{ mail_server_hostname }}
       Postfix mynetworks: {{ mail_server_mynetworks.stdout }}

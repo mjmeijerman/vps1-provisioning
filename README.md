@@ -278,12 +278,21 @@ the directory exists but is empty until that first push.
 `127.0.0.1:25`. Per D6 there is no ESP and no relay: the SPF and DKIM signals
 are ours.
 
-Postfix is `loopback-only` and relays for `127.0.0.0/8` and `::1` only. It has
-no submission or smtps service, because no user authenticates to this box.
+Postfix listens on every interface because the containers reach it over a
+bridge, not loopback: `inet_interfaces = all`, and `mynetworks` is what keeps it
+from being an open relay — `127.0.0.0/8`, `[::1]/128` and `172.16.0.0/12`. That
+last range covers every docker bridge this box creates (`172.17.0.0/16` for the
+default bridge, `172.20.0.0/16` for `vakproef`), so a container relays without
+authenticating, and anything outside those ranges is refused. There is no
+submission or smtps service: no user authenticates to this box at all.
 
-The DKIM key is generated once and **never regenerated**. Rotating it means a
-DNS change plus a window where signatures fail, so it must not happen because a
-playbook ran again. Delete the key deliberately if it ever leaks.
+Every domain in `mail_server_dkim_domains` gets its own key, its own KeyTable
+row and its own SigningTable row, because `d=` has to equal the domain in the
+`From` header or the signature is unaligned — and a receiver scores an
+unaligned signature worse than no signature. Keys are generated once and
+**never regenerated**: rotating one means a DNS change plus a window where
+signatures fail, so it must not happen because a playbook ran again. Adding a
+domain adds a key and leaves the others alone.
 
 ### DNS the mail needs
 
@@ -294,7 +303,16 @@ The role prints these at the end of a run. All four are required:
 | `TXT default._domainkey.news.bakmark.nl` | the content of `/etc/opendkim/keys/news.bakmark.nl/default.txt` |
 | `TXT news.bakmark.nl` | `v=spf1 ip4:5.79.100.71 -all` |
 | `TXT _dmarc.bakmark.nl` | `v=DMARC1; p=none; rua=mailto:hello@bakmark.nl` |
+| `TXT default._domainkey.vakproef1.markmeijerman.nl` | the content of `/etc/opendkim/keys/vakproef1.markmeijerman.nl/default.txt` |
+| `TXT default._domainkey.vakproef2.markmeijerman.nl` | the content of `/etc/opendkim/keys/vakproef2.markmeijerman.nl/default.txt` |
+| `TXT vakproef1.markmeijerman.nl` | `v=spf1 ip4:5.79.100.71 -all` (published as `~all`) |
+| `TXT vakproef2.markmeijerman.nl` | `v=spf1 ip4:5.79.100.71 -all` (published as `~all`) |
 | `PTR 5.79.100.71` | `mail.bakmark.nl` (LeaseWeb portal) |
+
+DMARC for the two subdomains is not published: `_dmarc.markmeijerman.nl` covers
+them, and it carries `sp=quarantine`, so an unaligned message from either name
+is quarantined. That is the reason the keys above must exist before the first
+real send.
 
 Until SPF and DKIM exist, mail leaves correctly signed but unauthenticated:
 receiving servers have nothing to check the signature against and treat it as a

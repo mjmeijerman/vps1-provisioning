@@ -6,16 +6,28 @@
 mail_server_hostname: mail.bakmark.nl
 mail_server_public_ip: 5.79.100.71
 
-# D6: mail goes out as news.<domain>, so reputation damage lands on a
-# subdomain instead of the one that serves the site.
-mail_server_dkim_domain: news.bakmark.nl
+# Every domain this box signs for. One key per domain and one row each in
+# KeyTable and SigningTable, because it is one Postfix serving several senders:
+# d= has to equal the domain in From, or the signature is unaligned and a
+# receiver scores it worse than a message that was never signed at all.
+mail_server_dkim_domains:
+  # D6: mail goes out as news.<domain>, so reputation damage lands on a
+  # subdomain instead of the one that serves the site.
+  - news.bakmark.nl
+  # Vakproef: one instance each, signing as itself.
+  - vakproef1.markmeijerman.nl
+  - vakproef2.markmeijerman.nl
+
+# The host's own name: mydomain, myorigin and the DKIM domain in the records
+# this role prints. Not "the" domain any more — every entry above gets a key.
+mail_server_dkim_domain: "{{ mail_server_dkim_domains | first }}"
 mail_server_dkim_selector: default
 mail_server_dkim_bits: 2048
 
 # Where the reports in the DMARC record go.
 mail_server_dmarc_report: hello@bakmark.nl
 
-mail_server_opendkim_key_dir: /etc/opendkim/keys/{{ mail_server_dkim_domain }}
+mail_server_opendkim_key_root: /etc/opendkim/keys
 
 # A unix socket is invisible inside Postfix's chroot, and cleanup/smtp are
 # chrooted by default: the milter looked present on the host and missing from
