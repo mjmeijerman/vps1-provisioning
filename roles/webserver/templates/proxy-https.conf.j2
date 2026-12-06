@@ -41,7 +41,15 @@ server {
     # application error into an opaque 413 or a dropped connection.
     client_max_body_size {{ item.client_max_body_size | default('1m') }};
 
-    {% for key, value in (nginx_http_headers_default | combine(nginx_http_headers) | combine(item.headers | default({}))).items() -%}
+    {#- A vhost may opt out of a default header with item.headers_drop. nginx
+        passes the upstream's headers through and adds its own on top, so a
+        default that the application also sets arrives twice, and a browser
+        enforces the *intersection* of two Content-Security-Policy headers.
+        For an app that sends its own policy, one missing permission (unsafe-eval
+        for Filament/Alpine, img-src for data: icons) is the whole admin panel
+        failing to load. The application owns CSP there; the proxy stays out. -#}
+    {% set vhost_headers = nginx_http_headers_default | combine(nginx_http_headers) | combine(item.headers | default({})) -%}
+    {% for key, value in vhost_headers.items() if key not in (item.headers_drop | default([])) -%}
         add_header  {{ key }} "{{ value }}"  always;
     {% endfor %}
 
