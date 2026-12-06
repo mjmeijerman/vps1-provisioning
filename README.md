@@ -196,6 +196,15 @@ when it starts, so binding to one of them fails the first provision. What keeps
 both accounts exist only for hosts in `172.%`, so a login from anywhere else is
 refused before a password is checked.
 
+**Memory, agreed and measured.** The box has 1966 MB and, with the other
+applications, roughly 700 MB free and 1 GB of its 2 GB swap already in use. So
+the budget is a contract, not a hope: **256 MB app + 32 MB nginx per instance,
+128 MB shared Redis**, which sums to 704 MB — the caps, not the idle footprint,
+which is about 120 MB per instance. The container caps themselves belong to the
+compose file in the app repo, because that is what creates those containers;
+the Redis cap is set here (`--maxmemory 96mb` inside a 128 MB container, so the
+container is the ceiling and Redis starts evicting before it is reached).
+
 **Redis** runs as `vakproef-redis` on that network with no published port at
 all — ADR-0010 in the app repo leaves it unauthenticated, so the network is the
 only way in. The two instances share it, and each `.env` carries its own
