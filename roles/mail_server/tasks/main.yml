@@ -193,6 +193,35 @@
 # one is read as a different setting rather than as an error. Postfix accepted
 # a seven-column smtp line silently and then started no smtpd at all, so the
 # port accepted connections and never answered.
+# The envelope sender map is what makes a bounce from a no-reply address
+# deliverable: the header From stays, so users and DKIM see the sending domain,
+# and the DSN goes to the one mailbox a human reads.
+# Postfix reads the compiled database, not this text file: editing the table
+# without postmap changes nothing, and the handler below builds it before the
+# reload. A stale .db is the quiet failure here — mail keeps flowing, rewritten
+# to an address that no longer exists.
+- name: Write the sender canonical table
+  ansible.builtin.template:
+    src: sender_canonical.j2
+    dest: /etc/postfix/sender_canonical
+    owner: root
+    group: root
+    mode: "0644"
+  when: mail_server_sender_canonical | length > 0
+  notify:
+    - Build the sender canonical database
+    - Reload postfix
+
+- name: Remove the sender canonical table when nothing is mapped
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/postfix/sender_canonical
+    - /etc/postfix/sender_canonical.db
+  when: mail_server_sender_canonical | length == 0
+  notify: Reload postfix
+
 - name: Validate the Postfix master configuration
   ansible.builtin.command:
     cmd: postconf -M

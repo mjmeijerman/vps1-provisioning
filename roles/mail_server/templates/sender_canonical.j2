@@ -1,0 +1,11 @@
+# Managed by Ansible — /etc/postfix/sender_canonical.
+#
+# Rewrites the envelope sender only. The message keeps its From header, and
+# OpenDKIM keeps signing the From domain, so DMARC alignment is unchanged; what
+# changes is where the DSN goes, and a DSN to a no-reply address is a DSN nobody
+# reads.
+#
+# After editing: postmap /etc/postfix/sender_canonical && postfix reload.
+{% for pair in mail_server_sender_canonical %}
+{{ pair.from }} {{ pair.to }}
+{% endfor %}
