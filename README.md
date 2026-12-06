@@ -314,6 +314,20 @@ them, and it carries `sp=quarantine`, so an unaligned message from either name
 is quarantined. That is the reason the keys above must exist before the first
 real send.
 
+### Where bounces go
+
+`sender_canonical_maps` rewrites the envelope sender, never the `From` header:
+`noreply@vakproef<N>.markmeijerman.nl` leaves as `bounce@markmeijerman.nl`, so the
+DSN lands in a mailbox a human reads while users still see the sending address
+and DKIM still signs the `From` domain. The table is
+`/etc/postfix/sender_canonical` (compiled by `postmap` before the reload), built
+from `vakproef_instances` plus `vakproef_bounce_address` — a third instance adds
+no map line. The apex, because `bounce@vakproef<N>…` does not land: the subdomain
+points at this box and has no mailboxes. `markmeijerman.nl` SPF already carries
+this IP, and the apex is the `From` domain's organizational domain, so SPF and
+DMARC both stay aligned. The `From`-domain rewrite is what would break: never
+map the From address itself.
+
 Until SPF and DKIM exist, mail leaves correctly signed but unauthenticated:
 receiving servers have nothing to check the signature against and treat it as a
 cold IP, which is the worst case D6 describes.
