@@ -10,3 +10,7 @@
 collections:
   - name: ansible.posix
   - name: ansible.mysql
+  # docker_network and docker_container, for the networks and the shared Redis
+  # the vakproef role creates. Its modules need the Docker SDK, which is why
+  # python3-docker is in install_apt_packages.
+  - name: community.docker

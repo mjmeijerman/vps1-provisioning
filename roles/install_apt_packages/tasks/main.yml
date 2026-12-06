@@ -2,7 +2,9 @@
 
 - name: Install apt packages
   ansible.builtin.apt:
-    name: ['acl', 'git', 'unzip', 'build-essential', 'gcc', 'make', 'gpg-agent']
+    # python3-docker is the Docker SDK community.docker needs on the target;
+    # without it docker_network and docker_container refuse to run.
+    name: ['acl', 'git', 'unzip', 'build-essential', 'gcc', 'make', 'gpg-agent', 'python3-docker']
     state: present
     update_cache: true
     cache_valid_time: 3600

@@ -1,0 +1,213 @@
+---
+# The two Vakproef instances are deployed by that repo's CI as an image; this
+# role owns everything around them: the account, the network they share, the
+# Redis they share, their environment files and their nightly backups. It never
+# starts, stops or redeploys the app itself.
+
+- name: Create the vakproef deploy user
+  ansible.builtin.user:
+    name: "{{ vakproef_user }}"
+    # The docker group exists: this role runs after install_docker, which is the
+    # reason it is not part of install_docker_users (that list is also what
+    # install_docker clones repositories as, and this account owns no checkout).
+    groups:
+      - docker
+    append: true
+    shell: /bin/bash
+    create_home: true
+    state: present
+
+- name: Authorise the deploy keys for the vakproef user
+  ansible.posix.authorized_key:
+    user: "{{ vakproef_user }}"
+    key: "{{ item }}"
+    state: present
+  loop: "{{ vakproef_deploy_ssh_keys }}"
+  loop_control:
+    label: "{{ item.split(' ')[-1] }}"
+
+- name: Create the network both instances and Redis share
+  community.docker.docker_network:
+    name: "{{ vakproef_network }}"
+    ipam_config:
+      - subnet: "{{ vakproef_network_subnet }}"
+    state: present
+
+# The vhosts live in websites.yml and the ports live in vakproef.yml; a port
+# changed in one file and not the other is a 502 nobody notices until a
+# customer does, so the two are compared here rather than remembered.
+- name: Check that every instance has a vhost on the port it was given
+  ansible.builtin.assert:
+    that:
+      - ('127.0.0.1:' ~ item.port) in (nginx_server_templates_proxies | map(attribute='proxy_pass') | list)
+    fail_msg: >-
+      {{ item.name }} is on port {{ item.port }} and no vhost proxies to it.
+      Add or fix its entry in group_vars/production/websites.yml.
+    quiet: true
+  loop: "{{ vakproef_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Create the instance directories
+  ansible.builtin.file:
+    path: "{{ vakproef_base_dir }}/{{ item.name }}"
+    state: directory
+    owner: "{{ vakproef_user }}"
+    group: docker
+    mode: "0750"
+  loop: "{{ vakproef_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Write the per-instance environment file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ vakproef_base_dir }}/{{ item.name }}/.env"
+    owner: "{{ vakproef_user }}"
+    group: docker
+    mode: "0640"
+  loop: "{{ vakproef_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Keep MariaDB off the internet
+  community.general.ufw:
+    rule: deny
+    port: "{{ mariadb_port }}"
+    proto: tcp
+
+# The databases themselves come from mariadb_databases in websites.yml. The
+# accounts do not go through mariadb_users: they are 172/8 accounts for
+# containers, they are per-database, and this is the one place where the grant
+# and the account are written together and can be read together.
+- name: Create the instance database accounts
+  ansible.builtin.command:
+    argv:
+      - mariadb
+      - --batch
+    # No backticks and no quotes around the identifiers: a YAML block scalar
+    # keeps a backslash literal, so an escaped backtick reached mariadb as one
+    # and the whole statement was a syntax error. The names are plain slugs.
+    stdin: |
+      CREATE DATABASE IF NOT EXISTS {{ item.db_name }}
+        CHARACTER SET {{ mariadb_charset }} COLLATE {{ mariadb_collation }};
+      CREATE USER IF NOT EXISTS '{{ item.db_user }}'@'172.%' IDENTIFIED BY '{{ item.db_pw }}';
+      ALTER USER '{{ item.db_user }}'@'172.%' IDENTIFIED BY '{{ item.db_pw }}';
+      GRANT ALL PRIVILEGES ON {{ item.db_name }}.* TO '{{ item.db_user }}'@'172.%';
+  loop: "{{ vakproef_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  # Runs as root over the unix socket, where there is no password on disk. Not
+  # reported as changed: every statement in it is a no-op on the second run.
+  changed_when: false
+
+- name: Run the shared Redis
+  community.docker.docker_container:
+    name: "{{ vakproef_redis_container }}"
+    image: "{{ vakproef_redis_image }}"
+    state: started
+    pull: missing
+    restart_policy: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      # Never evict: the queues and the sessions live in this instance, and an
+      # evicted session is a logged-out customer while an evicted queue key is a
+      # job that silently never runs.
+      - --maxmemory
+      - "{{ vakproef_redis_maxmemory }}"
+      - --maxmemory-policy
+      - noeviction
+    networks:
+      - name: "{{ vakproef_network }}"
+        # The name the .env points at. Docker resolves a container's own name
+        # only, and the container is called vakproef-redis, so without this alias
+        # REDIS_HOST=redis is a name that does not resolve.
+        aliases:
+          - redis
+    # No published_ports, and that is the point: ADR-0010 leaves this instance
+    # unauthenticated, so a container on the network above is the only way in.
+    memory: "{{ vakproef_redis_container_memory }}"
+    volumes:
+      - "{{ vakproef_redis_container }}-data:/data"
+
+- name: Install the GHCR pull login for the deploy user
+  ansible.builtin.command:
+    argv:
+      - docker
+      - login
+      - ghcr.io
+      - -u
+      - "{{ vakproef_ghcr_user }}"
+      - --password-stdin
+    stdin: "{{ vakproef_ghcr_cred }}"
+  environment:
+    HOME: "/home/{{ vakproef_user }}"
+  become: true
+  become_user: "{{ vakproef_user }}"
+  no_log: true
+  changed_when: false
+  when: vakproef_ghcr_cred | length > 0
+
+- name: Create the backup and log directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ vakproef_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ vakproef_backup_root }}", mode: "0750" }
+    # setgid, so the log the script writes belongs to the deploy user's group and
+    # it can read its own backup output without being root.
+    - { path: "{{ vakproef_backup_log_dir }}", mode: "2750" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Create the per-instance backup directories
+  ansible.builtin.file:
+    path: "{{ vakproef_backup_root }}/{{ item.name }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: "{{ vakproef_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Install the backup script
+  ansible.builtin.template:
+    src: backup.sh.j2
+    dest: "{{ vakproef_backup_script }}"
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Schedule the nightly backups
+  ansible.builtin.copy:
+    dest: /etc/cron.d/vakproef-backup
+    mode: "0644"
+    content: |
+      # Rendered from group_vars/production/vakproef.yml. One line per instance.
+      SHELL=/bin/bash
+      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      {% for instance in vakproef_instances %}
+      {{ instance.backup_at }} root {{ vakproef_backup_script }} >/dev/null 2>&1
+      {% endfor %}
+
+- name: Rotate the backup log
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/vakproef-backup
+    mode: "0644"
+    content: |
+      {{ vakproef_backup_log_dir }}/backup.log {
+          weekly
+          rotate 8
+          compress
+          missingok
+          notifempty
+          create 0640 root {{ vakproef_user }}
+      }

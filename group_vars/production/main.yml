@@ -112,7 +112,13 @@ php8_fpm_pool_pm_max_requests: 512
 php8_fpm_pool_catch_workers_output: true
 
 # MYSQL
-mariadb_bind_address: "127.0.0.1"
+# 0.0.0.0, not 127.0.0.1: a container reaches the host as the gateway of the
+# docker network it sits on, and those bridges do not exist yet when MariaDB
+# starts on a fresh box — binding to one of them fails the first provision.
+# ufw denies 3306 from the internet and lets only the docker bridges in, which
+# makes this a listening address, not an exposure. The vakproef accounts are
+# granted per database and only to hosts in 172/8.
+mariadb_bind_address: "0.0.0.0"
 mariadb_root_password: ~ # Placed in secure.yml
 
 mariadb_databases:

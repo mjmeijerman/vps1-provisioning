@@ -163,6 +163,68 @@ Deploying is the application's own script, run by CI or by hand:
 
 See the `bakmark` repository's README.
 
+## Vakproef
+
+Two instances of one image from `mjmeijerman/project-x`, on the same host,
+with their own database, their own subdomain and their own env file. The role
+`vakproef` owns the world around them; the image is built and deployed by that
+repository's CI, and nothing here clones it, builds it or restarts it.
+
+| | instance 1 | instance 2 |
+|---|---|---|
+| vhost | `vakproef1.markmeijerman.nl` | `vakproef2.markmeijerman.nl` |
+| app port, on loopback | 8095 | 8096 |
+| directory | `/opt/vakproef1` | `/opt/vakproef2` |
+| env file | `/opt/vakproef1/.env` | `/opt/vakproef2/.env` |
+| database | `vakproef1` | `vakproef2` |
+| database account | `vakproef1`@`172.%` | `vakproef2`@`172.%` |
+
+The deploy user is `vakproef`: in the `docker` group, its own SSH key, a docker
+login for `ghcr.io` if `vakproef_ghcr_cred` is set in the vault. It owns nothing
+but the two directories above.
+
+**Reaching the host.** Both instances and the shared Redis sit on the docker
+network `vakproef`, `172.20.0.0/16`. A container on it sees the host as
+`host.docker.internal` — measured on this box that is `172.17.0.1`, the docker0
+address, not the gateway of the network the container is attached to. Use
+`host.docker.internal` and let Docker answer; `172.17.0.1` is the fallback when
+a container has no `extra_hosts` entry.
+
+MariaDB listens on every interface because a fresh box has no docker bridge yet
+when it starts, so binding to one of them fails the first provision. What keeps
+3306 off the internet is the ufw deny rule this role adds — and, second, that
+both accounts exist only for hosts in `172.%`, so a login from anywhere else is
+refused before a password is checked.
+
+**Redis** runs as `vakproef-redis` on that network with no published port at
+all — ADR-0010 in the app repo leaves it unauthenticated, so the network is the
+only way in. The two instances share it, and each `.env` carries its own
+`REDIS_PREFIX` and `HORIZON_PREFIX` (`vakproef1_`, `vakproef2_`), so a cache key
+from one customer cannot be read by the other.
+
+The env files are rendered from `group_vars/production/vakproef.yml` and the
+two keys and two database credentials in `vakproef_secure.yml`; an edit to
+`.env` on the server is overwritten by the next provision.
+
+### Backups
+
+`/usr/local/bin/vakproef-backup` runs nightly from `/etc/cron.d/vakproef-backup`
+(02:15 and 02:45). It dumps each database as root over the unix socket, where no
+password sits on disk — the app accounts only exist for hosts in `172.%`, so
+they cannot be used from the host anyway. It tars the upload volumes out of
+`/var/lib/docker/volumes/<volume>/_data`, and prunes anything older than 14
+days. Files land in `/var/backups/vakproef/<instance>/`, the log is
+`/var/log/vakproef/backup.log`, readable by the `vakproef` user. A volume that
+the compose file has not created yet is logged and skipped, not an error.
+
+A backup nobody restored is a hypothesis. The rehearsal restores the newest
+dump into `<instance>_rehearsal`, compares the table count with the dump, and
+drops it again:
+
+    sudo vakproef-backup --rehearsal vakproef1
+
+It needs root, because the instance's own account may not create a database.
+
 
 ## Adding a site
 
