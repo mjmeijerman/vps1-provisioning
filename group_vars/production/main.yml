@@ -15,7 +15,6 @@ nginx_group: www-data
 # by both the nginx and the lets_encrypt tasks.
 server_templates: >-
   {{ nginx_server_templates_redirects
-     + nginx_server_templates_websites
      + nginx_server_templates_static | default([])
      + nginx_server_templates_proxies | default([]) }}
 
@@ -34,18 +33,6 @@ nginx_server_templates_redirects:
     domains:
       - "markmeijerman.eu"
       - "www.markmeijerman.eu"
-  - name: "instachick.nl"
-    src: "{{ inventory_dir }}/roles/webserver/templates/redirect.conf.j2"
-    redirect_to: "https://www.instachicks.nl"
-    domains:
-      - "instachick.nl"
-      - "www.instachick.nl"
-  - name: "instachicks.nl"
-    src: "{{ inventory_dir }}/roles/webserver/templates/redirect.conf.j2"
-    redirect_to: "https://www.youtube.com/live/0mu44BseQQo"
-    domains:
-      - "instachicks.nl"
-      - "www.instachicks.nl"
 
 nginx_http_params:
   client_max_body_size: "8M"
