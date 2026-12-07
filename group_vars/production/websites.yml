@@ -176,56 +176,6 @@ nginx_server_templates_static:
       Referrer-Policy: no-referrer
       X-Frame-Options: DENY
 
-nginx_server_templates_websites:
-#  - name: instachicks
-#    label: 'Insta Chicks'
-#    domains:
-#      - "instachicks.nl"
-#      - "www.instachicks.nl"
-#    src: "{{ inventory_dir }}/roles/webserver/templates/wordpress-https.conf.j2"
-#    index: index.php
-#    web_root: "{{ websites_root }}/instachicks"
-#    headers:
-# Content-Security-Policy: "frame-src 'self' https://wp-themes.com;
-#   default-src 'self'
-#   script-src 'self' 'unsafe-inline' 'unsafe-eval'
-#   style-src 'self' 'unsafe-inline'
-#   img-src 'self' 'unsafe-inline' data: https://ts.w.org https://uploads.wikimedia.nl https://s.w.org
-#   font-src 'self'
-#   frame-ancestors 'none';"
-#    db_name: "{{ instachicks_db_name }}"
-#    db_user: "{{ instachicks_db_user }}"
-#    db_password: "{{ instachicks_db_password }}"
-#    url: 'instachicks.nl'
-#    admin_username: 'mjmeijerman'
-#    admin_password: '{{ instachicks_admin_password }}' # Placed in secure.yml
-#    admin_email: 'markmeijerman@hotmail.com'
-  - name: knorrespondent
-    label: 'Knorrespondent'
-    domains:
-      - "knorrespondent.nl"
-      - "www.knorrespondent.nl"
-    src: "{{ inventory_dir }}/roles/webserver/templates/wordpress-https.conf.j2"
-    index: index.php
-    web_root: "{{ websites_root }}/knorrespondent"
-    headers:
-      Content-Security-Policy: "frame-src 'self' https://wp-themes.com; default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' 'unsafe-inline' data: https://ts.w.org https://uploads.wikimedia.nl https://s.w.org; font-src 'self'; frame-ancestors 'none';"  # noqa: yaml[line-length]
-    db_name: "{{ knorrespondent_db_name }}"
-    db_user: "{{ knorrespondent_db_user }}"
-    db_password: "{{ knorrespondent_db_password }}"
-    url: 'knorrespondent.nl'
-    admin_username: 'mjmeijerman'
-    admin_password: '{{ knorrespondent_admin_password }}' # Placed in secure.yml
-    admin_email: 'markmeijerman@hotmail.com'
-
-instachicks_db_password: ~ # Placed in secure.yml
-instachicks_db_name: 'instachicks'
-instachicks_db_user: 'instachicks'
-
-knorrespondent_db_password: ~ # Placed in secure.yml
-knorrespondent_db_name: 'knorrespondent'
-knorrespondent_db_user: 'knorrespondent'
-
 # The two Vakproef instances. Their accounts are not created by the list below:
 # they are not localhost accounts, they arrive over a docker bridge, and the
 # vakproef role creates them with their grants in one statement it can audit.
@@ -235,28 +185,9 @@ vakproef2_db_name: 'vakproef2'
 vakproef2_db_user: 'vakproef2'
 
 mariadb_databases_websites:
-  - "{{ instachicks_db_name }}"
-  - "{{ knorrespondent_db_name }}"
   - "{{ vakproef1_db_name }}"
   - "{{ vakproef2_db_name }}"
 
-mariadb_users_websites:
-  - {
-    name: "{{ instachicks_db_user }}",
-    password: "{{ instachicks_db_password }}",
-    priv: "{{ instachicks_db_user }}.*:ALL",
-    host: "localhost"
-  }
-  - {
-    name: "{{ knorrespondent_db_user }}",
-    password: "{{ knorrespondent_db_password }}",
-    priv: "{{ knorrespondent_db_user }}.*:ALL",
-    host: "localhost"
-  }
-
-## Directories
-web_writable_folders:
-  - "{{ websites_root }}/instachicks/wp-content/uploads"
-  - "{{ websites_root }}/instachicks/wp-content/wflogs"
-  - "{{ websites_root }}/knorrespondent/wp-content/uploads"
-  - "{{ websites_root }}/knorrespondent/wp-content/wflogs"
+# No WordPress accounts remain; the var stays so the mariadb role keeps its
+# single source for accounts and this file needs no special case.
+mariadb_users_websites: []

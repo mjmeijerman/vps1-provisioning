@@ -111,9 +111,7 @@ these dependencies:
   the docker group, creates directories owned by it, and clones the application
   repositories over SSH as it. It is also what puts github.com in
   `known_hosts` and installs the deploy key the clone authenticates with.
-- `HanXHX.mysql` runs before `webserver`: the WordPress tasks need the database
-  and user to exist, and `install_apt_packages` runs before both, because the
-  web tasks set ACLs.
+- `install_apt_packages` runs before `webserver`, because the web tasks set ACLs.
 - `geerlingguy.certbot` installs the package before `lets_encrypt` calls it.
 
 Two things the playbook cannot do for you:
@@ -243,7 +241,6 @@ It needs root, because the instance's own account may not create a database.
 | List | Template | For |
 |---|---|---|
 | `nginx_server_templates_redirects` | `redirect.conf.j2` | a domain that just 301s or 302s |
-| `nginx_server_templates_websites` | `https.conf.j2`, `wordpress-https.conf.j2` | files on disk, optionally PHP |
 | `nginx_server_templates_proxies` | `proxy-https.conf.j2` | an app on loopback, e.g. a container |
 | `nginx_server_templates_static` | `https.conf.j2` | a directory of files another repo pushes into |
 
@@ -251,16 +248,26 @@ It needs root, because the instance's own account may not create a database.
 tasks loop over. A list that is not added to it is silently ignored by both, so
 a vhost can exist in config and nowhere else.
 
+### No WordPress
+
+There is no WordPress on this box and no code for it: the `webserver` role no
+longer installs wp-cli, downloads core, installs plugins or sets upload ACLs,
+and `composer.json.j2` / `wordpress-https.conf.j2` are deleted. Removed with it:
+`/home/websites/instachicks`, `/home/websites/knorrespondent`, their databases
+and accounts, their four vault values, and the `instachick.nl` / `instachicks.nl`
+redirect entries. A site that needs PHP goes back to a plain `https.conf.j2`
+vhost with a `web_root`; anything that runs its own process goes in the proxies
+list.
+
 ### Static sites
 
 `escape.markmeijerman.nl` is the one entry in `nginx_server_templates_static`
 today, serving the rooms from `escape_root` = `/home/websites/escape`.
 
-It has its own list because of one trap: `webserver`'s WordPress tasks loop over
-`nginx_server_templates_websites` and, for any entry without a `wp-config.php`,
-they `rm -rf` that entry's directory and download WordPress core into it. A
-static site added to that list would be emptied on every provision. The static
-list gets the directory and nothing else:
+It has its own list because of one trap: the list that `webserver` emptied and
+refilled is gone (see below), but a static site must still never share a list
+with a site whose directory the box itself owns. The static list gets the
+directory and nothing else:
 
 - `webserver` creates `web_root` owned by `deploy`, group `www-data`, mode 0755,
 - `lets_encrypt` writes the vhost and issues the certificate like any other,
