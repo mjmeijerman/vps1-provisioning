@@ -15,15 +15,37 @@ nginx_group: www-data
 # by both the nginx and the lets_encrypt tasks.
 server_templates: >-
   {{ nginx_server_templates_redirects
+     + (nginx_server_templates_bouwplaatsai | default([]) if bouwplaatsai_enabled | default(false) else [])
      + nginx_server_templates_static | default([])
      + nginx_server_templates_proxies | default([]) }}
 
-# Redirect domains live here. Empty on purpose: markmeijerman.nl and
-# markmeijerman.eu were the last two, and both now serve the personal site as
-# static entries in websites.yml instead of a 302 to LinkedIn. The list has to
-# exist as an empty list rather than a bare key, because server_templates above
-# adds it with `+` and None would break that sum.
-nginx_server_templates_redirects: []
+# Redirect domains live here. The list has to exist as a list rather than a
+# bare key, because server_templates above adds it with `+` and None would break
+# that sum. markmeijerman.nl and markmeijerman.eu used to be the two entries, and
+# both now serve the personal site as static entries in websites.yml instead of a
+# 302 to LinkedIn.
+nginx_server_templates_redirects:
+  # www.vakproef.nl 301s to the bare name: that is the host in APP_URL, in the
+  # session cookie and in the DKIM domain, so every link the app generates stays
+  # on one host. It is a permanent name of the same site, so 301.
+  #
+  # It repeats cert_name and cert_domains from the vakproef.nl proxy entry in
+  # websites.yml, which looks redundant and is not: lets_encrypt issues one
+  # certificate per entry and skips an entry whose lineage already exists, and
+  # the redirects are aggregated before the proxies. Whichever of the two runs
+  # first has to request both names — an alias entry without cert_domains would
+  # ask for live/www.vakproef.nl, a lineage nothing serves and that does not
+  # carry vakproef.nl.
+  - name: vakproef-www
+    domains:
+      - "www.vakproef.nl"
+    src: "{{ inventory_dir }}/roles/webserver/templates/redirect.conf.j2"
+    redirect_to: "https://vakproef.nl$request_uri"
+    redirect_code: 301
+    cert_name: vakproef.nl
+    cert_domains:
+      - "vakproef.nl"
+      - "www.vakproef.nl"
 
 nginx_http_params:
   client_max_body_size: "8M"

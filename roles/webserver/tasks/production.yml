@@ -38,6 +38,14 @@
     owner: "{{ (nginx_static_dir_owners | default({}))[item.name] | default(deploy_user) }}"
     group: "{{ nginx_group }}"
     mode: "0755"
-  loop: "{{ nginx_server_templates_static | default([]) }}"
+  # The union, not just the static list: the ai-course site lives in its own list
+  # (group_vars/production/bouwplaatsai.yml) behind bouwplaatsai_enabled, and a
+  # directory that only the vhost knows about is a vhost serving a 404 on every
+  # path. Entries without a web_root (the redirect alias in that list) have no
+  # directory to create.
+  loop: >-
+    {{ (nginx_server_templates_static | default([])
+        + (nginx_server_templates_bouwplaatsai | default([]) if bouwplaatsai_enabled | default(false) else []))
+       | selectattr('web_root', 'defined') | list | unique }}
   loop_control:
     label: "{{ item.name }}"

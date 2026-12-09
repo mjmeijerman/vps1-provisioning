@@ -14,7 +14,13 @@ mail_server_dkim_domains:
   # D6: mail goes out as news.<domain>, so reputation damage lands on a
   # subdomain instead of the one that serves the site.
   - news.bakmark.nl
-  # Vakproef: one instance each, signing as itself.
+  # Vakproef: both instances send as noreply@vakproef.nl, so that is the one
+  # that must sign. The two markmeijerman.nl names keep their keys because the
+  # records are already published and the hostnames still answer for a week;
+  # dropping them here would leave DNS pointing at keys the box no longer has,
+  # which turns a working signature into a failing one for anyone still sending
+  # as those names.
+  - vakproef.nl
   - vakproef1.markmeijerman.nl
   - vakproef2.markmeijerman.nl
 

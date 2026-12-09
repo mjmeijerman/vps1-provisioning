@@ -170,12 +170,25 @@ repository's CI, and nothing here clones it, builds it or restarts it.
 
 | | instance 1 | instance 2 |
 |---|---|---|
-| vhost | `vakproef1.markmeijerman.nl` | `vakproef2.markmeijerman.nl` |
+| vhost (customers) | `vakproef.nl`, `www.vakproef.nl` → 301 | `staging.vakproef.nl` |
+| vhost (still answering) | `vakproef1.markmeijerman.nl` | `vakproef2.markmeijerman.nl` |
 | app port, on loopback | 8095 | 8096 |
 | directory | `/opt/vakproef1` | `/opt/vakproef2` |
 | env file | `/opt/vakproef1/.env` | `/opt/vakproef2/.env` |
 | database | `vakproef1` | `vakproef2` |
 | database account | `vakproef1`@`172.%` | `vakproef2`@`172.%` |
+
+The two `.markmeijerman.nl` names are not renamed on the way to the new ones:
+both keep their vhost and their upstream for a week after the switch, so nothing
+stops answering while DNS and mail settle. `vakproef.nl` is canonical — the
+`www.` name 301s to it, and it is the host in `APP_URL`, in the DKIM signature
+and in every link the app generates. `SESSION_DOMAIN` is `null` (host-only
+cookie) while two names answer for one instance: a cookie scoped to
+`.vakproef.nl` is refused by the browser on `vakproef1.markmeijerman.nl`. The
+app's `PinInstanceHost` middleware refuses a `Host` it does not own with 400 and
+only trusts `APP_URL`'s host by default, so each instance's `.env` carries
+`APP_TRUSTED_HOSTS` with its old name until that host is retired; without it the
+old hostname answers 400 the moment `APP_URL` moves.
 
 The deploy user is `vakproef`: in the `docker` group, its own SSH key, a docker
 login for `ghcr.io` if `vakproef_ghcr_cred` is set in the vault. It owns nothing
@@ -246,7 +259,27 @@ It needs root, because the instance's own account may not create a database.
 
 `server_templates` is the aggregate, and it is what the nginx and letsencrypt
 tasks loop over. A list that is not added to it is silently ignored by both, so
-a vhost can exist in config and nowhere else.
+a vhost can exist in config and nowhere else. `group_vars/production/bouwplaatsai.yml`
+is a fourth list of that shape (`nginx_server_templates_bouwplaatsai`), added to
+the aggregate behind `bouwplaatsai_enabled`.
+
+Two optional keys decide which certificate an entry serves and requests, and
+both default to "the first domain of this entry", which is what every entry
+below relies on:
+
+| Key | Meaning |
+|---|---|
+| `cert_name` | the `live/` lineage this vhost's certificate comes from, and the directory the `creates:` guard watches |
+| `cert_domains` | the names certbot requests for that entry, `-d a,b,c`; defaults to the entry's own `domains` |
+
+A redirect entry that answers for a name whose certificate another entry owns
+sets `cert_name` and nothing else. A pair of entries that must share one
+lineage should both carry the same `cert_domains` and the same `cert_name`: the
+certificate task skips an entry whose lineage already exists, so whichever entry
+runs first issues, and the order in the aggregate does not matter. `redirect_code`
+selects 301 (permanent, for a canonical name) or 302 (the default) and
+`redirect_to` is the target — nginx expands `$request_uri` itself, so
+`https://bouwplaatsai.nl$request_uri` keeps the path.
 
 ### No WordPress
 
@@ -267,8 +300,10 @@ list.
 | `survivors` | `survivors.markmeijerman.eu` | `/home/websites/survivors` |
 | `markmeijerman.nl` | `markmeijerman.nl`, `www.markmeijerman.nl` | `/home/websites/markmeijerman` |
 | `markmeijerman.eu` | `markmeijerman.eu`, `www.markmeijerman.eu` | `/home/websites/markmeijerman` |
+| `bouwplaatsai` | `bouwplaatsai.nl`, `www.bouwplaatsai.nl` (+ `aibouwplaatsachterhoek.nl` 301) | `/home/websites/bouwplaatsai` |
 
-The personal site is the last two rows: one directory served under four names.
+The personal site is the two `markmeijerman.*` rows: one directory served under
+four names.
 The apex is canonical — `markmeijerman.nl` and `markmeijerman.eu` — and the `www.`
 names serve the same files rather than redirecting to it. Do not "fix" that into
 a `www.` redirect entry: both `https.conf.j2` and `redirect.conf.j2` take their
@@ -301,6 +336,44 @@ directory and nothing else:
 Order of operations for a new one: DNS first (certbot stops nginx when it cannot
 resolve the name), then `make provision-prod`, then the project's deploy script —
 the directory exists but is empty until that first push.
+
+### The AI-course site
+
+`bouwplaatsai.nl` serves the course site from `mjmeijerman/ai-course`, directory
+`site/` (plain HTML/CSS, no build), pushed into `/home/websites/bouwplaatsai` by
+that repository's own deploy as `deploy`. It is behind one switch —
+`bouwplaatsai_enabled` in `group_vars/production/bouwplaatsai.yml` — because a
+provision run must not die on certbot for a name whose DNS went away; flip it to
+`false` and both vhosts and their certificate request leave the aggregate.
+
+The directory is empty until that first push, and an empty static root with the
+shared SPA fallback is a 500 (nginx redirecting to an index.html that is not
+there), so this entry carries `try_files_fallback: "$uri/index.html =404"`: 404
+before the files arrive, the page after. Publishing, before `ai-course` has a
+deploy script of its own (there is no `rsync` on every machine that does this):
+
+    git -C ai-course archive --format=tar 8f60c42 site | tar -x -C /tmp/site --strip-components=1
+    rsync -a --delete /tmp/site/ deploy@vps1.markmeijerman.nl:/home/websites/bouwplaatsai/
+    # no rsync on this machine: tar over ssh, then fix the group once
+    tar -C /tmp/site -cf - . | ssh deploy@vps1.markmeijerman.nl \
+        'tar -xf - -C /home/websites/bouwplaatsai --no-same-permissions'
+    ssh deploy@vps1.markmeijerman.nl chgrp -R www-data /home/websites/bouwplaatsai
+
+Everything in `site/` is public, including the project README that ships in it,
+so nothing else may be added to that directory. `favicon.svg` has to sit at the
+root of the webroot: both pages link it by absolute path, and `en/` is a
+subdirectory, not a second site.
+
+**`aibouwplaatsachterhoek.nl` 301s to `https://bouwplaatsai.nl` with the same
+path and never serves the site itself** — the pages carry
+`<link rel="canonical" href="https://bouwplaatsai.nl/">`, and the same content on
+two hosts is duplicate content with a canonical that disagrees with the host it
+is served from. Do not "fix" that into a second static vhost.
+
+One certificate carries all four names: `bouwplaatsai.nl` requests
+`cert_domains: [bouwplaatsai.nl, www.bouwplaatsai.nl, aibouwplaatsachterhoek.nl,
+www.aibouwplaatsachterhoek.nl]` into `live/bouwplaatsai.nl`, and the alias entry
+points at that lineage with `cert_name: bouwplaatsai.nl`.
 
 
 ## Mail
@@ -336,6 +409,9 @@ The role prints these at the end of a run. All four are required:
 | `TXT _dmarc.bakmark.nl` | `v=DMARC1; p=none; rua=mailto:hello@bakmark.nl` |
 | `TXT default._domainkey.vakproef1.markmeijerman.nl` | the content of `/etc/opendkim/keys/vakproef1.markmeijerman.nl/default.txt` |
 | `TXT default._domainkey.vakproef2.markmeijerman.nl` | the content of `/etc/opendkim/keys/vakproef2.markmeijerman.nl/default.txt` |
+| `TXT default._domainkey.vakproef.nl` | the content of `/etc/opendkim/keys/vakproef.nl/default.txt` |
+| `TXT vakproef.nl` | `v=spf1 ip4:5.79.100.71 -all` |
+| `TXT _dmarc.vakproef.nl` | `v=DMARC1; p=none; rua=mailto:hello@bakmark.nl` |
 | `TXT vakproef1.markmeijerman.nl` | `v=spf1 ip4:5.79.100.71 -all` (published as `~all`) |
 | `TXT vakproef2.markmeijerman.nl` | `v=spf1 ip4:5.79.100.71 -all` (published as `~all`) |
 | `PTR 5.79.100.71` | `mail.bakmark.nl` (LeaseWeb portal) |
@@ -360,16 +436,15 @@ vhosts keep the defaults; `headers_drop` is per-vhost, not a global switch.
 ### Where bounces go
 
 `sender_canonical_maps` rewrites the envelope sender, never the `From` header:
-`noreply@vakproef<N>.markmeijerman.nl` leaves as `bounce@markmeijerman.nl`, so the
-DSN lands in a mailbox a human reads while users still see the sending address
-and DKIM still signs the `From` domain. The table is
+`noreply@vakproef.nl` leaves as `bounce@vakproef.nl`, so the DSN lands in a
+mailbox a human reads while users still see the sending address and DKIM still
+signs the `From` domain. The table is
 `/etc/postfix/sender_canonical` (compiled by `postmap` before the reload), built
 from `vakproef_instances` plus `vakproef_bounce_address` — a third instance adds
-no map line. The apex, because `bounce@vakproef<N>…` does not land: the subdomain
-points at this box and has no mailboxes. `markmeijerman.nl` SPF already carries
-this IP, and the apex is the `From` domain's organizational domain, so SPF and
-DMARC both stay aligned. The `From`-domain rewrite is what would break: never
-map the From address itself.
+no map line, and two instances sending from one address collapse into one row.
+The two `noreply@vakproef<N>.markmeijerman.nl` rows went with the hostnames they
+belonged to. `From`-domain rewrites are what would break alignment: never map the
+`From` address itself.
 
 Until SPF and DKIM exist, mail leaves correctly signed but unauthenticated:
 receiving servers have nothing to check the signature against and treat it as a

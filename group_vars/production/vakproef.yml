@@ -11,11 +11,11 @@
 vakproef_user: vakproef
 vakproef_base_dir: /opt
 
-# One mailbox catches every bounce. The apex, because bounce@vakproefN... does
-# not land anywhere: the subdomain points at this box and has no mailboxes.
-# Derived from the instances below, so a third customer is one entry and no
-# extra map line to forget.
-vakproef_bounce_address: bounce@markmeijerman.nl
+# One mailbox catches every bounce. Both instances now send as noreply@vakproef.nl
+# (the domain customers see), so this address moved with them: a DSN to a
+# no-reply address is a DSN nobody reads. Derived from the instances below, so a
+# third customer is one entry and no extra map line to forget.
+vakproef_bounce_address: bounce@vakproef.nl
 
 # The deploy workflow SSHes in as this user, so the private half of this key is
 # in that repo's secrets and nowhere else.
@@ -56,27 +56,42 @@ vakproef_api_throttle_per_ip_ceiling: 600
 mail_server_sender_canonical: >-
   {{ vakproef_instances | map(attribute='mail_from_address')
      | map('community.general.dict_kv', 'from')
-     | map('combine', {'to': vakproef_bounce_address}) | list }}
+     | map('combine', {'to': vakproef_bounce_address}) | unique | list }}
 
 # Ports and domains first, because the vhosts in websites.yml read them from
 # here too. Each instance below refers to its own pair.
+#
+# Two names per instance during the move: _domain is the markmeijerman.nl host
+# the instance was first served under (it keeps answering on the same upstream
+# for a week), _app_domain is the domain customers see and the one in APP_URL,
+# the session cookie and the DKIM signature.
 vakproef1_port: 8095
 vakproef1_domain: vakproef1.markmeijerman.nl
+vakproef1_app_domain: vakproef.nl
 vakproef2_port: 8096
 vakproef2_domain: vakproef2.markmeijerman.nl
+vakproef2_app_domain: staging.vakproef.nl
 
 # The DB credentials and the two Laravel keys are the only secrets here; they
 # come out of vakproef_secure.yml.
 vakproef_instances:
   - name: vakproef1
     app_name: 'Vakproef 1'
+    # The vhost the old hostname still answers on; the app itself is addressed
+    # as app_url, which is what APP_URL in its .env carries.
     domain: "{{ vakproef1_domain }}"
+    app_url: "https://{{ vakproef1_app_domain }}"
+    # The old hostname stays accepted while it still answers (see the class
+    # comment in the app's PinInstanceHost middleware): the app refuses a Host it
+    # does not own, and APP_URL only trusts the new one.
+    trusted_hosts:
+      - "{{ vakproef1_domain }}"
     port: "{{ vakproef1_port }}"
     db_name: vakproef1
     db_user: vakproef1
     db_pw: "{{ vakproef1_db_pw }}"
     app_key: "{{ vakproef1_app_key }}"
-    mail_from_address: noreply@vakproef1.markmeijerman.nl
+    mail_from_address: noreply@vakproef.nl
     backup_at: "15 2 * * *"
     # The named volume the compose file creates for FILESYSTEM_DISK=local. A
     # volume that does not exist yet is logged and skipped, not an error.
@@ -85,12 +100,15 @@ vakproef_instances:
   - name: vakproef2
     app_name: 'Vakproef 2'
     domain: "{{ vakproef2_domain }}"
+    app_url: "https://{{ vakproef2_app_domain }}"
+    trusted_hosts:
+      - "{{ vakproef2_domain }}"
     port: "{{ vakproef2_port }}"
     db_name: vakproef2
     db_user: vakproef2
     db_pw: "{{ vakproef2_db_pw }}"
     app_key: "{{ vakproef2_app_key }}"
-    mail_from_address: noreply@vakproef2.markmeijerman.nl
+    mail_from_address: noreply@vakproef.nl
     backup_at: "45 2 * * *"
     upload_volumes:
       - vakproef2_uploads

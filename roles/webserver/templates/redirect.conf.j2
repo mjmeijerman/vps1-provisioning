@@ -18,9 +18,11 @@ server {
     listen 443 ssl;
     listen [::]:443 ssl;
 
-    ssl_certificate_key     /etc/letsencrypt/live/{{ item.domains | first }}/privkey.pem;
-    ssl_certificate         /etc/letsencrypt/live/{{ item.domains | first }}/fullchain.pem;
-    ssl_trusted_certificate /etc/letsencrypt/live/{{ item.domains | first }}/chain.pem;
+    {#- item.cert_name: this entry answers for a name whose certificate lives in
+        another entry's lineage, so nothing is reissued for a redirect. -#}
+    ssl_certificate_key     /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/privkey.pem;
+    ssl_certificate         /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/fullchain.pem;
+    ssl_trusted_certificate /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/chain.pem;
     ssl_prefer_server_ciphers on;
 
     server_name {{ item.domains | join(' ') }};
@@ -28,5 +30,9 @@ server {
     access_log {{ item.log_path|default('/var/log/nginx/') }}{{ item.domains | first }}-{% if item.ssl|default("on") %}ssl-{% endif %}access.log;
     error_log  {{ item.log_path|default('/var/log/nginx/') }}{{ item.domains | first }}-{% if item.ssl|default("on") %}ssl-{% endif %}error.log;
 
-    return 302 {{ item.redirect_to }};
+    {#- item.redirect_code is 301 for a canonical name (the target owns the
+        content) and 302 when the move is temporary. redirect_to is a target, not
+        a URL template: nginx expands $request_uri itself, so
+        "https://bouwplaatsai.nl$request_uri" keeps the path without a new var. -#}
+    return {{ item.redirect_code | default(302) }} {{ item.redirect_to }};
 }
