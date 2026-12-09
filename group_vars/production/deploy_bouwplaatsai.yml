@@ -1,0 +1,36 @@
+---
+# The account the AI-course site's GitHub Actions workflow pushes as. The site
+# lives in the repository mjmeijerman/ai-course; its workflow runs, on every push
+# that touches site/:
+#
+#   rsync -az --delete -e ssh site/ deploy-bouwplaatsai@5.79.100.71:/home/websites/bouwplaatsai/
+#
+# A second account and not a key in `deploy`: `deploy` writes every webroot, has
+# docker, a shell and a sudoers rule for php-fpm. A key that lives in another
+# repository's GitHub secret must be worth as little as possible when it leaks,
+# and this one is worth exactly one directory.
+#
+# The variables of the map below live in deploy_markmeijerman.yml, not here: one
+# dict, one file, because group_vars files replace each other per variable and a
+# second half of `nginx_static_dir_owners` would silently delete the first.
+
+deploy_bouwplaatsai_user: "deploy-bouwplaatsai"
+deploy_bouwplaatsai_root: "{{ websites_root }}/bouwplaatsai"
+
+# The course repo's public deploy key: one line, as `ssh-keygen -t ed25519`
+# printed it, and it is public. Empty is the default, and every task that needs
+# it is guarded on its length, so a provision without the key stays green and
+# only the authorized_keys step is skipped.
+deploy_bouwplaatsai_pubkey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICtJm/GqOpD1vFXgj+Vvo7osO8GGAyyGm9PIwqf/Vp3I gha-deploy-bouwplaatsai'
+
+# Prepended to the authorized_keys line: the key gets a forced command and
+# nothing else. `restrict` turns off pty, agent, X11 and port forwarding, so the
+# key cannot be turned into a tunnel or a shell. `rrsync -wo` is the Debian
+# rrsync, and it accepts only the sender half of a transfer into one directory.
+# -absolute is required: without it rrsync chdirs into the restricted directory
+# and appends the client's absolute path, so the workflow's
+# `...:/home/websites/bouwplaatsai/` lands in
+# bouwplaatsai/home/websites/bouwplaatsai and rsync exits 11. With it, that
+# absolute path is accepted, and /home/websites/escape/ is refused.
+deploy_bouwplaatsai_key_options: >-
+  restrict,command="/usr/bin/rrsync -wo -absolute {{ deploy_bouwplaatsai_root }}"

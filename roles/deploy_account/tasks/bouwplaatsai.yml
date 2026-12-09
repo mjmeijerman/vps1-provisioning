@@ -1,0 +1,76 @@
+---
+# The account the AI-course site's GitHub Actions workflow pushes as. Variables
+# and the reasoning: group_vars/production/deploy_bouwplaatsai.yml.
+#
+# Deliberately not `deploy`: that account writes every webroot, is in docker and
+# has a sudoers rule for php-fpm. A key from another repository's secrets gets an
+# account whose whole purpose is one rsync target.
+
+- name: Create the bouwplaatsai deploy account
+  ansible.builtin.user:
+    name: "{{ deploy_bouwplaatsai_user }}"
+    # A shell, because rsync runs `rsync --server` over ssh and needs one. The
+    # key is restricted to a forced command, so no shell is reachable with it.
+    shell: /bin/bash
+    # '!' in the shadow field: no password exists to guess, so ssh password
+    # authentication cannot succeed for this account. Key authentication still
+    # works and is checked in the report.
+    password: "!"
+    password_lock: true
+    # www-data so what lands in the web root is readable by nginx by group as
+    # well as by the world; append, so a second run cannot drop it.
+    groups:
+      - "{{ nginx_group }}"
+    append: true
+    create_home: true
+    state: present
+
+# No sudoers entry at all, asserted absent instead of left to "never created": a
+# hand-made file would otherwise survive every provision and hand root to a key
+# that sits in a public repository's secret.
+- name: Remove any sudoers entry for the bouwplaatsai deploy account
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/{{ deploy_bouwplaatsai_user }}"
+    state: absent
+
+- name: Create the bouwplaatsai web root
+  ansible.builtin.file:
+    path: "{{ deploy_bouwplaatsai_root }}"
+    state: directory
+    owner: "{{ deploy_bouwplaatsai_user }}"
+    group: "{{ nginx_group }}"
+    mode: "0755"
+
+# The files that are already in the directory are owned by the account that put
+# them there (until now, `deploy`, by hand). rsync --delete and every overwrite
+# need write permission on the file and on the directory it replaces it in, so
+# this is a recursive chown and not just the directory. No mode in this task:
+# a recursion that also sets 0644 would take the execute bit off every
+# subdirectory, and nginx would answer 403 for everything below the root.
+- name: Make the files already in the bouwplaatsai web root writable by its deploy account
+  ansible.builtin.file:
+    path: "{{ deploy_bouwplaatsai_root }}"
+    state: directory
+    owner: "{{ deploy_bouwplaatsai_user }}"
+    group: "{{ nginx_group }}"
+    recurse: true
+
+- name: Create the ssh directory for the bouwplaatsai deploy account
+  ansible.builtin.file:
+    path: "/home/{{ deploy_bouwplaatsai_user }}/.ssh"
+    state: directory
+    owner: "{{ deploy_bouwplaatsai_user }}"
+    group: "{{ deploy_bouwplaatsai_user }}"
+    mode: "0700"
+
+# Guarded, so a run without the key is green and skips only this step.
+# exclusive: the file ends up holding exactly this one line, so a leftover from a
+# test or an old key cannot keep write access to the live site.
+- name: Authorize the bouwplaatsai deploy public key
+  ansible.posix.authorized_key:
+    user: "{{ deploy_bouwplaatsai_user }}"
+    key: "{{ deploy_bouwplaatsai_pubkey }}"
+    key_options: "{{ deploy_bouwplaatsai_key_options }}"
+    exclusive: true
+    state: present
+  when: deploy_bouwplaatsai_pubkey | default('') | length > 0

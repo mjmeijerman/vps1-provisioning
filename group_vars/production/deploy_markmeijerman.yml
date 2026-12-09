@@ -35,12 +35,21 @@ deploy_markmeijerman_key_options: >-
   restrict,command="/usr/bin/rrsync -wo -absolute {{ deploy_markmeijerman_root }}"
 
 # The webserver role creates every static site directory as `deploy` (its
-# deploy_user). This is the per-site override, keyed on the entry's name in
-# group_vars/production/websites.yml: GitHub Actions pushes as its own account,
-# so the next provision must not flip the directory back to `deploy` — that
-# would make every deploy after it fail on a permission error. The two
-# markmeijerman TLD entries share one web_root and are separate entries, so both
-# names are listed.
+# deploy_user). This is the per-site override, keyed on the entry's name in the
+# list that defines the vhost: GitHub Actions pushes as its own account, so the
+# next provision must not flip the directory back to `deploy` — that would make
+# every deploy after it fail on a permission error. The two markmeijerman TLD
+# entries share one web_root and are separate entries, so both names are listed.
+#
+# This file's name is now narrower than its contents: the map covers every deploy
+# account this repository provisions, because Ansible replaces a variable that
+# two group_vars files define rather than merging it — a second half of this map
+# in another file would silently delete the first. Keep it in one place.
+#
+# bouwplaatsai is the entry name in group_vars/production/bouwplaatsai.yml; it is
+# not "bouwplaatsai.nl", because that list names its canonical entry after the
+# site and not after the host (the alias entry next to it carries no web_root).
 nginx_static_dir_owners:
   markmeijerman.nl: "{{ deploy_markmeijerman_user }}"
   markmeijerman.eu: "{{ deploy_markmeijerman_user }}"
+  bouwplaatsai: "{{ deploy_bouwplaatsai_user }}"

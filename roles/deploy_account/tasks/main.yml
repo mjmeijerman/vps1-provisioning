@@ -15,6 +15,11 @@
 - name: Set up the markmeijerman deploy account
   ansible.builtin.import_tasks: markmeijerman.yml
 
+# The AI-course site's GitHub Actions account: another one of those, so it is
+# created in the same play for the same reason.
+- name: Set up the bouwplaatsai deploy account
+  ansible.builtin.import_tasks: bouwplaatsai.yml
+
 - name: Add github.com to known_hosts file
   ansible.builtin.lineinfile:
     dest: /etc/ssh/ssh_known_hosts
