@@ -29,9 +29,11 @@ server {
     listen [::]:443 ssl;
     server_name {{ item.domains | join(' ') }};
 
-    ssl_certificate_key     /etc/letsencrypt/live/{{ item.domains | first }}/privkey.pem;
-    ssl_certificate         /etc/letsencrypt/live/{{ item.domains | first }}/fullchain.pem;
-    ssl_trusted_certificate /etc/letsencrypt/live/{{ item.domains | first }}/chain.pem;
+    # Same lineage rule as the static vhost: item.cert_name may point at a
+    # certificate another entry requests (one lineage, several names).
+    ssl_certificate_key     /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/privkey.pem;
+    ssl_certificate         /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/fullchain.pem;
+    ssl_trusted_certificate /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/chain.pem;
     ssl_prefer_server_ciphers on;
 
     access_log {{ item.log_path|default('/var/log/nginx/') }}{{ item.domains | first }}-ssl-access.log;

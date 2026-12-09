@@ -84,7 +84,11 @@ certbot_create_if_missing: true
 certbot_admin_email: markmeijerman@gmail.com
 certbot_auto_renew: false  # we use our own task
 certbot_auto_renew_options: "--quiet --no-self-upgrade --renew-hook 'sudo service nginx reload'"
+# cert_domains, not domains: one lineage can carry names that another entry
+# serves (the ai-course site is reached under four names but only two of them
+# have a vhost that serves files). certbot names the lineage after the first
+# name, so cert_domains[0] is the lineage every entry then points at.
 certbot_create_command: >-
   {{ certbot_script }} certonly --webroot
   --webroot-path {{ nginx_www_dir }} --noninteractive --agree-tos
-  --email {{ certbot_admin_email }} -d {{ item.item.domains | join(',') }}
+  --email {{ certbot_admin_email }} -d {{ (item.item.cert_domains | default(item.item.domains)) | join(',') }}

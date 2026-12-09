@@ -1,8 +1,17 @@
 ---
 
+# Two optional fields drive everything below, and both default to the old
+# behaviour so no existing entry changes lineage:
+#   cert_name     the lineage directory this entry serves from (and the one the
+#                 `creates:` guard below watches). An alias entry — a redirect for
+#                 a name whose certificate another entry requests — sets it to that
+#                 entry's first domain, so it issues nothing and destroys nothing.
+#   cert_domains  what certbot requests for the entry, when one certificate has to
+#                 carry more than the names this vhost serves. Left out, it is
+#                 this entry's own domains.
 - name: Check for absent certificates
   ansible.builtin.stat:
-    path: /etc/letsencrypt/live/{{ item.domains | first }}/cert.pem
+    path: /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/cert.pem
     get_checksum: false
   loop: "{{ server_templates }}"
   register: lets_encrypt_certificates
@@ -24,7 +33,11 @@
     state: link
   loop: "{{ lets_encrypt_certificates.results }}"
   register: lets_encrypt_http_config_activate
-  when: not item.stat.exists
+  # Not in check mode: the template above does not write the file there, and a
+  # link task cannot link a file that check mode never created. Without this a
+  # --check run on a PR that adds a vhost stops here and never shows the https
+  # config diff, which is the thing the dry run exists to show.
+  when: not item.stat.exists and not ansible_check_mode
 
 - name: Reload nginx after enabling a plain-http vhost
   ansible.builtin.debug:
@@ -45,7 +58,7 @@
   # change. Without this the task reports changed on every run and the
   # restarts below fire needlessly.
   args:
-    creates: "/etc/letsencrypt/live/{{ item.item.domains | first }}/cert.pem"
+    creates: "/etc/letsencrypt/live/{{ item.item.cert_name | default(item.item.domains | first) }}/cert.pem"
   when: not item.stat.exists
 
 - name: Write https configs
@@ -65,6 +78,8 @@
     state: link
   loop: "{{ server_templates }}"
   register: lets_encrypt_https_config_activate
+  # Same reason as the activation above: check mode writes no file to link to.
+  when: not ansible_check_mode
 
 - name: Start nginx
   ansible.builtin.service:

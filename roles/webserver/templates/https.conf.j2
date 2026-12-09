@@ -27,9 +27,11 @@ server {
     access_log {{ item.log_path|default('/var/log/nginx/') }}{{ item.domains | first }}-ssl-access.log;
     error_log  {{ item.log_path|default('/var/log/nginx/') }}{{ item.domains | first }}-ssl-error.log;
 
-    ssl_certificate_key     /etc/letsencrypt/live/{{ item.domains | first }}/privkey.pem;
-    ssl_certificate         /etc/letsencrypt/live/{{ item.domains | first }}/fullchain.pem;
-    ssl_trusted_certificate /etc/letsencrypt/live/{{ item.domains | first }}/chain.pem;
+    {#- The lineage, not necessarily this entry's first name: an alias vhost
+        can serve a name another entry owns the certificate for (item.cert_name). -#}
+    ssl_certificate_key     /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/privkey.pem;
+    ssl_certificate         /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/fullchain.pem;
+    ssl_trusted_certificate /etc/letsencrypt/live/{{ item.cert_name | default(item.domains | first) }}/chain.pem;
 
     {% for key, value in (nginx_http_headers_default | combine(nginx_http_headers) | combine(item.headers | default({}))).items() -%}
         add_header  {{ key }} "{{ value }}"  always;

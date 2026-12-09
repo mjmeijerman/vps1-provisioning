@@ -1,0 +1,73 @@
+---
+# The AI-course site: mjmeijerman/ai-course, directory site/, plain HTML/CSS with
+# no build step. Nothing here publishes files — that repository's own deploy
+# rsyncs site/ into the directory below as `deploy`. This file owns the directory
+# and the vhosts, the same shape as markmeijerman.
+#
+# One switch, because a provisioning run must never die on certbot for a name
+# that does not resolve: lets_encrypt stops nginx, requests, and starts it again,
+# and a name without an A record fails the request with nginx down. Flip this to
+# false only if the DNS disappears (all four names have A and AAAA records on
+# 5.79.100.71 today).
+bouwplaatsai_enabled: true
+
+bouwplaatsai_root: "{{ websites_root }}/bouwplaatsai"
+
+# Two entries, one certificate lineage.
+#
+# bouwplaatsai.nl is canonical and serves the files. aibouwplaatsachterhoek.nl is
+# the property name the course is marketed under, and it 301s to the canonical
+# host with the same path instead of serving a second copy: the pages carry
+# <link rel="canonical" href="https://bouwplaatsai.nl/">, so two hosts with the
+# same bytes is duplicate content and a canonical that disagrees with the host
+# it is served from. Do not "fix" this into a second static vhost.
+#
+# The certificate: one lineage, live/bouwplaatsai.nl, carrying all four names.
+# cert_domains is what certbot is asked for (certbot names the lineage after the
+# first name, so bouwplaatsai.nl is first); the alias entry sets cert_name to
+# that lineage and no cert_domains, so it requests nothing of its own and
+# destroys nothing. It is listed second on purpose: the certificate task skips an
+# entry whose lineage already exists, and the canonical entry creates it first.
+nginx_server_templates_bouwplaatsai:
+  - name: bouwplaatsai
+    domains:
+      - "bouwplaatsai.nl"
+      - "www.bouwplaatsai.nl"
+    cert_domains:
+      - "bouwplaatsai.nl"
+      - "www.bouwplaatsai.nl"
+      - "aibouwplaatsachterhoek.nl"
+      - "www.aibouwplaatsachterhoek.nl"
+    src: "{{ inventory_dir }}/roles/webserver/templates/https.conf.j2"
+    index: index.html
+    web_root: "{{ bouwplaatsai_root }}"
+    headers:
+      # The course pages are plain HTML and CSS with inline <style>/<script>
+      # blocks and no CDN, no webfonts and no third-party calls. 'unsafe-inline'
+      # is here because that inline content is the format of a page with no build
+      # step; img-src data: covers the inline SVG. Tighten script-src once the
+      # files are actually published (repository PR #11 rewrites the content), and
+      # test with the real pages — a policy guessed before the files exist is a
+      # blank page nobody notices until a visitor does.
+      Content-Security-Policy: >-
+        default-src 'self'; script-src 'self' 'unsafe-inline';
+        style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self';
+        connect-src 'self'; frame-ancestors 'none'; base-uri 'self'
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      X-Frame-Options: DENY
+
+  # The alias. 301, not 302: this is the permanent name of the property, not a
+  # move that will be undone. redirect_to carries $request_uri so /cursus/x/
+  # lands on https://bouwplaatsai.nl/cursus/x/ and every path keeps working.
+  - name: bouwplaatsai-alias
+    domains:
+      - "aibouwplaatsachterhoek.nl"
+      - "www.aibouwplaatsachterhoek.nl"
+    src: "{{ inventory_dir }}/roles/webserver/templates/redirect.conf.j2"
+    redirect_to: "https://bouwplaatsai.nl$request_uri"
+    redirect_code: 301
+    # The certificate the entry above requests. Without this the alias would ask
+    # for live/aibouwplaatsachterhoek.nl — a second certificate for the same
+    # content, and one nginx could not serve for www.aibouwplaatsachterhoek.nl.
+    cert_name: bouwplaatsai.nl

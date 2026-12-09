@@ -118,6 +118,45 @@ nginx_server_templates_proxies:
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer
 
+  # The same two instances on the domains customers see: vakproef.nl is the
+  # production instance, staging.vakproef.nl the second one. Same loopback ports,
+  # same headers as the two entries above — the vhost changed, the app did not.
+  #
+  # The markmeijerman.nl names stay served for a week after the switch, so these
+  # are additional entries and not renames: nothing above this line moved.
+  - name: vakproef-nl
+    domains:
+      - "{{ vakproef1_app_domain }}"
+    # One lineage for the bare name and its www: the www entry is the 301 in
+    # nginx_server_templates_redirects, and it points at this certificate.
+    cert_domains:
+      - "{{ vakproef1_app_domain }}"
+      - "www.{{ vakproef1_app_domain }}"
+    src: "{{ inventory_dir }}/roles/webserver/templates/proxy-https.conf.j2"
+    proxy_pass: "127.0.0.1:{{ vakproef1_port }}"
+    client_max_body_size: "32m"
+    # Copied from vakproef1 on purpose: the app sends its own CSP and
+    # X-Frame-Options, and the admin panel breaks without this opt-out.
+    headers_drop:
+      - Content-Security-Policy
+      - X-Frame-Options
+    headers:
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+
+  - name: vakproef-staging
+    domains:
+      - "{{ vakproef2_app_domain }}"
+    src: "{{ inventory_dir }}/roles/webserver/templates/proxy-https.conf.j2"
+    proxy_pass: "127.0.0.1:{{ vakproef2_port }}"
+    client_max_body_size: "32m"
+    headers_drop:
+      - Content-Security-Policy
+      - X-Frame-Options
+    headers:
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+
 # Sites that are a directory of files and nothing else, pushed there by that
 # project's own deploy script. They are their own list on purpose: the WordPress
 # tasks in the webserver role loop over nginx_server_templates_websites and empty
