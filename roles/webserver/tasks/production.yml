@@ -32,9 +32,11 @@
     path: "{{ item.web_root }}"
     state: directory
     # A site can push as its own account: nginx_static_dir_owners maps the entry
-    # name in group_vars/production/websites.yml to that account (the personal
-    # site's GitHub Actions workflow does). Every other site keeps deploy_user,
-    # so the map is an override and not a second source of truth.
+    # name in the list that defines the vhost to that account (the two sites with
+    # a GitHub Actions workflow do). Every other site keeps deploy_user, so the
+    # map is an override and not a second source of truth. The map itself lives in
+    # group_vars/production/deploy_markmeijerman.yml, despite that file's name:
+    # one variable, one file, or the files replace each other instead of merging.
     owner: "{{ (nginx_static_dir_owners | default({}))[item.name] | default(deploy_user) }}"
     group: "{{ nginx_group }}"
     mode: "0755"
