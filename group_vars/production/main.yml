@@ -18,21 +18,12 @@ server_templates: >-
      + nginx_server_templates_static | default([])
      + nginx_server_templates_proxies | default([]) }}
 
-nginx_server_templates_redirects:
-  - name: "markmeijerman.nl"
-    src: "{{ inventory_dir }}/roles/webserver/templates/redirect.conf.j2"
-    redirect_to: "https://www.linkedin.com/in/mjmeijerman/"
-    domains:
-      - "markmeijerman.nl"
-      - "www.markmeijerman.nl"
-  # Same destination as .nl; both TLDs are delegated to the same nameservers
-  # and already resolve to this host.
-  - name: "markmeijerman.eu"
-    src: "{{ inventory_dir }}/roles/webserver/templates/redirect.conf.j2"
-    redirect_to: "https://www.linkedin.com/in/mjmeijerman/"
-    domains:
-      - "markmeijerman.eu"
-      - "www.markmeijerman.eu"
+# Redirect domains live here. Empty on purpose: markmeijerman.nl and
+# markmeijerman.eu were the last two, and both now serve the personal site as
+# static entries in websites.yml instead of a 302 to LinkedIn. The list has to
+# exist as an empty list rather than a bare key, because server_templates above
+# adds it with `+` and None would break that sum.
+nginx_server_templates_redirects: []
 
 nginx_http_params:
   client_max_body_size: "8M"
