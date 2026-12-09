@@ -184,7 +184,11 @@ stops answering while DNS and mail settle. `vakproef.nl` is canonical — the
 `www.` name 301s to it, and it is the host in `APP_URL`, in the DKIM signature
 and in every link the app generates. `SESSION_DOMAIN` is `null` (host-only
 cookie) while two names answer for one instance: a cookie scoped to
-`.vakproef.nl` is refused by the browser on `vakproef1.markmeijerman.nl`.
+`.vakproef.nl` is refused by the browser on `vakproef1.markmeijerman.nl`. The
+app's `PinInstanceHost` middleware refuses a `Host` it does not own with 400 and
+only trusts `APP_URL`'s host by default, so each instance's `.env` carries
+`APP_TRUSTED_HOSTS` with its old name until that host is retired; without it the
+old hostname answers 400 the moment `APP_URL` moves.
 
 The deploy user is `vakproef`: in the `docker` group, its own SSH key, a docker
 login for `ghcr.io` if `vakproef_ghcr_cred` is set in the vault. It owns nothing
@@ -341,6 +345,24 @@ that repository's own deploy as `deploy`. It is behind one switch —
 `bouwplaatsai_enabled` in `group_vars/production/bouwplaatsai.yml` — because a
 provision run must not die on certbot for a name whose DNS went away; flip it to
 `false` and both vhosts and their certificate request leave the aggregate.
+
+The directory is empty until that first push, and an empty static root with the
+shared SPA fallback is a 500 (nginx redirecting to an index.html that is not
+there), so this entry carries `try_files_fallback: "$uri/index.html =404"`: 404
+before the files arrive, the page after. Publishing, before `ai-course` has a
+deploy script of its own (there is no `rsync` on every machine that does this):
+
+    git -C ai-course archive --format=tar 8f60c42 site | tar -x -C /tmp/site --strip-components=1
+    rsync -a --delete /tmp/site/ deploy@vps1.markmeijerman.nl:/home/websites/bouwplaatsai/
+    # no rsync on this machine: tar over ssh, then fix the group once
+    tar -C /tmp/site -cf - . | ssh deploy@vps1.markmeijerman.nl \
+        'tar -xf - -C /home/websites/bouwplaatsai --no-same-permissions'
+    ssh deploy@vps1.markmeijerman.nl chgrp -R www-data /home/websites/bouwplaatsai
+
+Everything in `site/` is public, including the project README that ships in it,
+so nothing else may be added to that directory. `favicon.svg` has to sit at the
+root of the webroot: both pages link it by absolute path, and `en/` is a
+subdirectory, not a second site.
 
 **`aibouwplaatsachterhoek.nl` 301s to `https://bouwplaatsai.nl` with the same
 path and never serves the site itself** — the pages carry

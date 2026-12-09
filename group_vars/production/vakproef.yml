@@ -81,6 +81,11 @@ vakproef_instances:
     # as app_url, which is what APP_URL in its .env carries.
     domain: "{{ vakproef1_domain }}"
     app_url: "https://{{ vakproef1_app_domain }}"
+    # The old hostname stays accepted while it still answers (see the class
+    # comment in the app's PinInstanceHost middleware): the app refuses a Host it
+    # does not own, and APP_URL only trusts the new one.
+    trusted_hosts:
+      - "{{ vakproef1_domain }}"
     port: "{{ vakproef1_port }}"
     db_name: vakproef1
     db_user: vakproef1
@@ -96,6 +101,8 @@ vakproef_instances:
     app_name: 'Vakproef 2'
     domain: "{{ vakproef2_domain }}"
     app_url: "https://{{ vakproef2_app_domain }}"
+    trusted_hosts:
+      - "{{ vakproef2_domain }}"
     port: "{{ vakproef2_port }}"
     db_name: vakproef2
     db_user: vakproef2

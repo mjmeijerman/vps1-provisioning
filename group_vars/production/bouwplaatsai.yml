@@ -41,6 +41,13 @@ nginx_server_templates_bouwplaatsai:
     src: "{{ inventory_dir }}/roles/webserver/templates/https.conf.j2"
     index: index.html
     web_root: "{{ bouwplaatsai_root }}"
+    # Until the repository's deploy has rsynced site/ into that directory it is
+    # empty, and the shared SPA fallback redirects to an index.html that is not
+    # there: nginx calls that a redirection cycle and answers 500. This answers
+    # 404 ("no files yet") before the first push and serves index.html after it —
+    # $uri/index.html, not $uri/: a bare directory match sends nginx looking
+    # for an index inside the empty root and answers 403, not 404.
+    try_files_fallback: "$uri/index.html =404"
     headers:
       # The course pages are plain HTML and CSS with inline <style>/<script>
       # blocks and no CDN, no webfonts and no third-party calls. 'unsafe-inline'
