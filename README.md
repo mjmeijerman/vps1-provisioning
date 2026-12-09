@@ -261,8 +261,32 @@ list.
 
 ### Static sites
 
-`escape.markmeijerman.nl` is the one entry in `nginx_server_templates_static`
-today, serving the rooms from `escape_root` = `/home/websites/escape`.
+| Entry | Domains | Directory |
+|---|---|---|
+| `escape` | `escape.markmeijerman.nl` | `/home/websites/escape` |
+| `survivors` | `survivors.markmeijerman.eu` | `/home/websites/survivors` |
+| `markmeijerman.nl` | `markmeijerman.nl`, `www.markmeijerman.nl` | `/home/websites/markmeijerman` |
+| `markmeijerman.eu` | `markmeijerman.eu`, `www.markmeijerman.eu` | `/home/websites/markmeijerman` |
+
+The personal site is the last two rows: one directory served under four names.
+The apex is canonical — `markmeijerman.nl` and `markmeijerman.eu` — and the `www.`
+names serve the same files rather than redirecting to it. Do not "fix" that into
+a `www.` redirect entry: both `https.conf.j2` and `redirect.conf.j2` take their
+certificate from `/etc/letsencrypt/live/<first domain>/`, and there is no
+`live/www.markmeijerman.nl` or `live/www.markmeijerman.eu` directory, so a
+`www.` entry of its own would fail the certificate lookup. Two entries and not
+one with four names for the same kind of reason: `lets_encrypt` skips issuance
+when the first domain's `live/` directory already exists, so a combined entry
+would reuse `live/markmeijerman.nl` and serve `.eu` with a certificate that does
+not carry it. This way nothing is reissued and no name falls out.
+
+Its files come from the `mjmeijerman/markmeijerman` repository, directory `site/`:
+plain `index.html` plus `style.css`, no build step, and nothing loaded from any
+other origin. They are published into `/home/websites/markmeijerman` the same way
+`escaperoom` publishes into `/home/websites/escape` — a `deploy.sh` that rsyncs
+`site/` into that directory as `deploy` with `--delete`. **That deploy script does
+not exist in `markmeijerman` yet**, so the directory is empty until it is written
+and the four names answer 404 meanwhile.
 
 It has its own list because of one trap: the list that `webserver` emptied and
 refilled is gone (see below), but a static site must still never share a list

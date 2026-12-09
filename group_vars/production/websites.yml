@@ -125,6 +125,7 @@ nginx_server_templates_proxies:
 # absent, which would wipe one of these on every provision.
 escape_root: "{{ websites_root }}/escape"
 survivors_root: "{{ websites_root }}/survivors"
+markmeijerman_root: "{{ websites_root }}/markmeijerman"
 
 nginx_server_templates_static:
   - name: escape
@@ -171,6 +172,58 @@ nginx_server_templates_static:
         default-src 'self'; script-src 'self' https://analytics.bakmark.nl;
         style-src 'self' 'unsafe-inline'; img-src 'self' data:;
         connect-src 'self' https://analytics.bakmark.nl; font-src 'self';
+        frame-ancestors 'none'; base-uri 'self'
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      X-Frame-Options: DENY
+
+  # The personal site, one directory under two TLDs. Apex is canonical:
+  # markmeijerman.nl and markmeijerman.eu, each with its www. name in the same
+  # entry, so the www. names serve the same files instead of redirecting.
+  #
+  # Two entries and not one with four domains: https.conf.j2 takes its
+  # certificate from live/<first domain>/ and lets_encrypt skips issuance when
+  # that directory already exists. One four-name entry would therefore keep the
+  # existing two-name lineage live/markmeijerman.nl and serve markmeijerman.eu
+  # with a certificate that does not carry it. Two entries reuse
+  # live/markmeijerman.nl and live/markmeijerman.eu exactly as they are.
+  - name: markmeijerman.nl
+    domains:
+      - "markmeijerman.nl"
+      - "www.markmeijerman.nl"
+    src: "{{ inventory_dir }}/roles/webserver/templates/https.conf.j2"
+    index: index.html
+    web_root: "{{ markmeijerman_root }}"
+    headers:
+      # index.html plus one stylesheet, both same-origin: no <script>, no <style>,
+      # no style= attribute, no url() in the CSS, no data:/blob: images, no
+      # webfonts. So nothing here needs 'unsafe-inline' and nothing needs an
+      # origin beside 'self'. The external links on the page are navigations,
+      # which no CSP directive below restricts — the page says it loads nothing
+      # from outside, and this is what makes that true.
+      Content-Security-Policy: >-
+        default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self';
+        font-src 'self'; connect-src 'self'; form-action 'none';
+        frame-ancestors 'none'; base-uri 'self'
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      X-Frame-Options: DENY
+
+  # The same page, the same directory, the second TLD and its own certificate.
+  - name: markmeijerman.eu
+    domains:
+      - "markmeijerman.eu"
+      - "www.markmeijerman.eu"
+    src: "{{ inventory_dir }}/roles/webserver/templates/https.conf.j2"
+    index: index.html
+    web_root: "{{ markmeijerman_root }}"
+    headers:
+      # Identical policy to the .nl entry, and identical on purpose: the two
+      # vhosts serve the same bytes, so a directive that differs between them
+      # would be a page that behaves differently per TLD.
+      Content-Security-Policy: >-
+        default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self';
+        font-src 'self'; connect-src 'self'; form-action 'none';
         frame-ancestors 'none'; base-uri 'self'
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer
