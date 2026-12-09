@@ -31,7 +31,11 @@
   ansible.builtin.file:
     path: "{{ item.web_root }}"
     state: directory
-    owner: "{{ deploy_user }}"
+    # A site can push as its own account: nginx_static_dir_owners maps the entry
+    # name in group_vars/production/websites.yml to that account (the personal
+    # site's GitHub Actions workflow does). Every other site keeps deploy_user,
+    # so the map is an override and not a second source of truth.
+    owner: "{{ (nginx_static_dir_owners | default({}))[item.name] | default(deploy_user) }}"
     group: "{{ nginx_group }}"
     mode: "0755"
   loop: "{{ nginx_server_templates_static | default([]) }}"

@@ -1,0 +1,69 @@
+---
+# The account the personal site's GitHub Actions workflow pushes as. Variables
+# and the reasoning: group_vars/production/deploy_markmeijerman.yml.
+#
+# It is deliberately not the `deploy` account: that one has docker, a shell on
+# the host and a sudoers rule for php-fpm. A key that sits in a public
+# repository's secrets may only ever write one directory, so it gets its own
+# account whose whole purpose is one rsync target.
+
+- name: Create the markmeijerman deploy account
+  ansible.builtin.user:
+    name: "{{ deploy_markmeijerman_user }}"
+    # A shell, because rsync runs `rsync --server` over ssh and needs one. The
+    # key is restricted to a forced command, so this shell is never reachable
+    # through it.
+    shell: /bin/bash
+    # '!' in the shadow field: there is no password to guess, so ssh password
+    # authentication cannot succeed for this account. Key authentication still
+    # works; the run that proved it is in the report.
+    password: "!"
+    password_lock: true
+    # www-data so what lands in the web root is readable by nginx by group as
+    # well as by the world; append so a second run cannot drop the membership.
+    groups:
+      - "{{ nginx_group }}"
+    append: true
+    create_home: true
+    state: present
+
+# No sudo entry at all, asserted absent rather than left to "never created": a
+# hand-made file would otherwise survive every provision and quietly hand root to
+# a key that lives in GitHub.
+- name: Remove any sudoers entry for the markmeijerman deploy account
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/{{ deploy_markmeijerman_user }}"
+    state: absent
+
+# Created here and not only in the webserver role's static-site loop: the
+# directory has to exist before the first workflow run, and the vhost for it is
+# a separate change. Owner is the pushing account; group www-data and mode 0755
+# are what nginx needs to read it, and the files arrive as D755,F644 from the
+# workflow's own --chmod.
+- name: Create the markmeijerman web root
+  ansible.builtin.file:
+    path: "{{ deploy_markmeijerman_root }}"
+    state: directory
+    owner: "{{ deploy_markmeijerman_user }}"
+    group: "{{ nginx_group }}"
+    mode: "0755"
+
+- name: Create the ssh directory for the markmeijerman deploy account
+  ansible.builtin.file:
+    path: "/home/{{ deploy_markmeijerman_user }}/.ssh"
+    state: directory
+    owner: "{{ deploy_markmeijerman_user }}"
+    group: "{{ deploy_markmeijerman_user }}"
+    mode: "0700"
+
+# Guarded, so a run before Mark has pasted his key is green and skips only this
+# step. exclusive: the file ends up containing exactly this key, so a leftover
+# from a test or an old laptop cannot keep write access to the live site.
+- name: Authorize the markmeijerman deploy public key
+  ansible.posix.authorized_key:
+    user: "{{ deploy_markmeijerman_user }}"
+    key: "{{ deploy_markmeijerman_pubkey }}"
+    key_options: "{{ deploy_markmeijerman_key_options }}"
+    exclusive: true
+    state: present
+  when: deploy_markmeijerman_pubkey | default('') | length > 0

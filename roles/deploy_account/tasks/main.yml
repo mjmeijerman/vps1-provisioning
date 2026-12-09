@@ -10,6 +10,11 @@
 # github.com's host key goes in here too, for the same reason: the clone in
 # install_docker is the first thing that touches it.
 
+# The personal site's GitHub Actions account: same play, because it is the same
+# kind of thing (an account and its SSH material that a deploy needs).
+- name: Set up the markmeijerman deploy account
+  ansible.builtin.import_tasks: markmeijerman.yml
+
 - name: Add github.com to known_hosts file
   ansible.builtin.lineinfile:
     dest: /etc/ssh/ssh_known_hosts
