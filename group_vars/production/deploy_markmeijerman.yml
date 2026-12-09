@@ -1,0 +1,46 @@
+---
+# The account the personal site's GitHub Actions workflow pushes as. The site
+# lives in the repository mjmeijerman/markmeijerman; its
+# .github/workflows/deploy.yml runs, on every push that touches site/:
+#
+#   rsync -az --delete --chmod=D755,F644 --exclude README.md \
+#     site/ deploy-markmeijerman@5.79.100.71:/home/websites/markmeijerman/
+#
+# with a key from a GitHub secret, IdentitiesOnly=yes, BatchMode=yes and
+# StrictHostKeyChecking=yes. That account has to exist on the box before the
+# first workflow run can succeed, so it is created here, by the same playbook as
+# everything else.
+
+deploy_markmeijerman_user: "deploy-markmeijerman"
+deploy_markmeijerman_root: "{{ websites_root }}/markmeijerman"
+
+# Mark's public key: one line, exactly as `ssh-keygen -t ed25519` prints it. An
+# empty value is the default, and every task that needs it is guarded on its
+# length, so a provision without the key stays green and only the
+# authorized_keys step is skipped.
+deploy_markmeijerman_pubkey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhHREbh+tSdBsoVORrdDGeMzHZKT1HxcR3+XKonIca9 deploy-markmeijerman'
+
+# Prepended to the authorized_keys entry: the key gets a forced command and
+# nothing else. `restrict` turns off forwarding, agent and pty; `rrsync -wo`
+# (Debian's rsync ships it) accepts only the sender side of a transfer into one
+# directory. -absolute is not optional: without it rrsync chdirs into the
+# restricted dir and appends the client's absolute path, so the workflow's
+# `...:{{ deploy_markmeijerman_root }}/` becomes .../markmeijerman/home/websites/
+# markmeijerman and rsync exits 11 on a failed mkdir. With it, an absolute target
+# is accepted when it is the restricted dir or below it, and refused otherwise.
+# Measured: exit 0 for the workflow command, 11 for /home/websites/escape/,
+# "reading from write-only server is not allowed" for a pull, and
+# "SSH_ORIGINAL_COMMAND does not run rsync" for a plain shell command.
+deploy_markmeijerman_key_options: >-
+  restrict,command="/usr/bin/rrsync -wo -absolute {{ deploy_markmeijerman_root }}"
+
+# The webserver role creates every static site directory as `deploy` (its
+# deploy_user). This is the per-site override, keyed on the entry's name in
+# group_vars/production/websites.yml: GitHub Actions pushes as its own account,
+# so the next provision must not flip the directory back to `deploy` — that
+# would make every deploy after it fail on a permission error. The two
+# markmeijerman TLD entries share one web_root and are separate entries, so both
+# names are listed.
+nginx_static_dir_owners:
+  markmeijerman.nl: "{{ deploy_markmeijerman_user }}"
+  markmeijerman.eu: "{{ deploy_markmeijerman_user }}"
