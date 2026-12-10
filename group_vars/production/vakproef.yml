@@ -38,7 +38,14 @@ vakproef_redis_container: vakproef-redis
 vakproef_redis_maxmemory: 96mb
 vakproef_redis_container_memory: 128m
 
-# The pull login for ghcr.io/mjmeijerman/project-x. Empty means no login is
+# The image the instances pull, rendered into each .env as IMAGE_REF. It lives
+# here and not in deploy-instance.sh's fallback because that fallback is in the
+# app's repository and still names the old package (ghcr.io/mjmeijerman/
+# project-x/app): the host that must pull is not the host that chooses what it
+# pulls. IMAGE_TAG is not here on purpose — the deploy overwrites it per deploy.
+vakproef_image_ref: ghcr.io/mjmeijerman/vakproef/app
+
+# The pull login for ghcr.io/mjmeijerman/vakproef. Empty means no login is
 # installed: fill vakproef_ghcr_cred in the vault and reprovision, or make the
 # package public and leave it empty.
 vakproef_ghcr_user: mjmeijerman
