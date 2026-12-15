@@ -300,10 +300,11 @@ list.
 | `survivors` | `survivors.markmeijerman.eu` | `/home/websites/survivors` |
 | `markmeijerman.nl` | `markmeijerman.nl`, `www.markmeijerman.nl` | `/home/websites/markmeijerman` |
 | `markmeijerman.eu` | `markmeijerman.eu`, `www.markmeijerman.eu` | `/home/websites/markmeijerman` |
+| `mark.meatproxies.net` | `mark.meatproxies.net` | `/home/websites/markmeijerman` |
 | `bouwplaatsai` | `bouwplaatsai.nl`, `www.bouwplaatsai.nl` (+ `aibouwplaatsachterhoek.nl` 301) | `/home/websites/bouwplaatsai` |
 
-The personal site is the two `markmeijerman.*` rows: one directory served under
-four names.
+The personal site is the two `markmeijerman.*` rows plus the
+`mark.meatproxies.net` row: one directory served under five names.
 The apex is canonical — `markmeijerman.nl` and `markmeijerman.eu` — and the `www.`
 names serve the same files rather than redirecting to it. Do not "fix" that into
 a `www.` redirect entry: both `https.conf.j2` and `redirect.conf.j2` take their

@@ -268,6 +268,27 @@ nginx_server_templates_static:
       Referrer-Policy: no-referrer
       X-Frame-Options: DENY
 
+  # The same page under a third name, a CNAME to markmeijerman.nl. Its own
+  # lineage: live/mark.meatproxies.net, so the existing certificates are not
+  # reissued. No www. name exists for it.
+  - name: mark.meatproxies.net
+    domains:
+      - "mark.meatproxies.net"
+    src: "{{ inventory_dir }}/roles/webserver/templates/https.conf.j2"
+    index: index.html
+    web_root: "{{ markmeijerman_root }}"
+    headers:
+      # Identical policy to the .nl and .eu entries, and identical on purpose:
+      # the vhosts serve the same bytes, so a directive that differs between
+      # them would be a page that behaves differently per hostname.
+      Content-Security-Policy: >-
+        default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self';
+        font-src 'self'; connect-src 'self'; form-action 'none';
+        frame-ancestors 'none'; base-uri 'self'
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      X-Frame-Options: DENY
+
 # The two Vakproef instances. Their accounts are not created by the list below:
 # they are not localhost accounts, they arrive over a docker bridge, and the
 # vakproef role creates them with their grants in one statement it can audit.
