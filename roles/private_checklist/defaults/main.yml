@@ -10,6 +10,19 @@ private_checklist_peer_addresses:
   mark-windows-pc: 10.8.0.4
   mark-windows-laptop: 10.8.0.5
 
+# The logins that get an htpasswd line: every entry in private_checklist_users
+# with a non-empty hash that is not marked `active: false`. Deactivating a
+# device can therefore be done by removing its entry (what
+# scripts/private-checklist-set-password does) or by setting `active: false`
+# or an empty hash. The role asserts that at least one active login remains,
+# so a vault edit can never lock every device out.
+private_checklist_active_users: >-
+  {{ ((private_checklist_users | default([]) | rejectattr('active', 'defined') | list)
+      + (private_checklist_users | default([]) | selectattr('active', 'defined') | selectattr('active') | list))
+     | selectattr('hash', 'defined')
+     | rejectattr('hash', 'equalto', '')
+     | list }}
+
 private_checklist_wg_interface: wg0
 private_checklist_wg_address: 10.8.0.1
 private_checklist_wg_listen_port: 51820

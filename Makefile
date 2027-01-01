@@ -17,6 +17,11 @@ provision-prod:
 provision-prod-dry:
 	ansible-playbook --limit production -i hosts playbook.yml --check --diff $(VAULT_ARGS) $(ARGS)
 
+## set-private-checklist-password: Sets mark-debian's local login passphrase in the vault
+.PHONY: set-private-checklist-password
+set-private-checklist-password:
+	python3 scripts/private-checklist-set-password $(ARGS)
+
 ## syntax-check: Parses the playbook without touching the host
 .PHONY: syntax-check
 syntax-check:

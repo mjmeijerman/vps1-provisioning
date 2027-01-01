@@ -198,6 +198,16 @@
     group: root
     mode: "0755"
 
+- name: Assert at least one private checklist login remains active
+  ansible.builtin.assert:
+    that:
+      - private_checklist_active_users | length > 0
+    fail_msg: >-
+      private_checklist_users in the vault has no active login with a hash;
+      refusing to render an htpasswd file that would lock every device out.
+
+# Only active logins are rendered; a deactivated or removed entry produces no
+# line at all. Nothing here ever writes a plaintext password file to the box.
 - name: Render the private checklist htpasswd file
   ansible.builtin.template:
     src: htpasswd.j2

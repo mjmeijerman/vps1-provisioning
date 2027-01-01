@@ -429,6 +429,34 @@ Access path:
   to the first :443 vhost (`analytics.bakmark.nl`) and answered 200 with
   another site's page. It has no auth and no private content.
 
+**Setting `mark-debian`'s local login.** From the repository root:
+
+    make set-private-checklist-password
+    # or: scripts/private-checklist-set-password
+
+The helper runs locally and interactively (no network, no box access). It
+asks twice for the new passphrase with no echo, refuses an empty, shorter
+than 16 characters or mismatched entry with a non-zero exit, hashes with
+bcrypt cost 12 in memory, decrypts
+`group_vars/production/private_checklist_vault.yml` in memory (vault password
+from `~/.ansible/vault-pass-vps1`, or `--vault-password-file <path>`), keeps
+only `mark-debian` active with the new hash and deactivates the other three
+logins by removing them from `private_checklist_users`. The vault file is
+written back encrypted and atomically with its mode preserved; no plaintext
+temporary file is made and nothing prints the passphrase or a hash. It only
+prints which login is active and which ones were deactivated. The role renders
+`htpasswd.j2` from the active entries only and asserts that at least one
+active login remains, so a deactivated device produces no line at all. No task
+writes a plaintext passphrase file to the box (the one-time
+`/root/private-checklist-passwords.txt` on the box is from the earlier setup
+and is removed later with separate permission).
+
+Run the helper on a branch: the change belongs in the vault file and lands the
+normal way (commit without showing secrets, pull request, then a separate
+`make provision-prod-dry` and `make provision-prod`), so it survives a
+re-provision. The old web passphrases for the four logins stay valid until
+that provision runs.
+
 **Certificate: HTTP-01, not DNS-01.** The zone is at mijn.host, certbot on the
 box has only the standalone and webroot plugins, and there is no mijn.host API
 token, so DNS-01 cannot be automated here. The certificate for
