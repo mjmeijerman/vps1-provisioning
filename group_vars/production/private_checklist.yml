@@ -13,7 +13,9 @@
 # The address plan is fixed in roles/private_checklist/defaults/main.yml:
 # mark-debian 10.8.0.2, mark-android 10.8.0.3, mark-windows-pc 10.8.0.4,
 # mark-windows-laptop 10.8.0.5.
-private_checklist_peers: []
+private_checklist_peers:
+  - name: mark-debian
+    pubkey: "t7kGK++TUYZZcj/RH6fkpQjqqmri/r33YYWAC2KTwgU="
 
 # The four per-device bcrypt hashes live vault-encrypted in
 # group_vars/production/private_checklist_vault.yml (private_checklist_users).
