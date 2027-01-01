@@ -1,0 +1,73 @@
+{% set combined_headers = nginx_http_headers_default | combine(nginx_http_headers) %}
+
+# Public port 80: HTTP-01 only. The port-80 block serves the ACME challenge
+# path from /var/www and returns 404 for everything else; there is no
+# redirect to https and no content or login here.
+server {
+    listen      80;
+    listen      [::]:80;
+    server_name {{ private_checklist_domain }};
+
+    location /.well-known/acme-challenge/ {
+        root {{ nginx_www_dir }};
+        log_not_found off;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 404;
+    }
+
+    access_log /var/log/nginx/{{ private_checklist_domain }}-access.log;
+    error_log  /var/log/nginx/{{ private_checklist_domain }}-error.log;
+}
+
+# Public port 443 catch-all. Without it nginx falls back to the first :443
+# server block (analytics.bakmark.nl) for an unknown Server Name — including
+# {{ private_checklist_domain }} — and answers 200 with another site's page.
+# This block names no private host, has no auth and returns 404, so public
+# IPv4 and IPv6 get no content and no login for this name. It uses the box's
+# snakeoil certificate so a client does not even see a trusted certificate.
+server {
+    listen      443 ssl default_server;
+    listen      [::]:443 ssl default_server;
+    server_name _;
+
+    ssl_certificate         /etc/ssl/certs/ssl-cert-snakeoil.pem;
+    ssl_certificate_key     /etc/ssl/private/ssl-cert-snakeoil.key;
+
+    access_log off;
+    return 404;
+}
+
+# Private site: reachable only on the WireGuard address, never on 0.0.0.0 or
+# [::]. Split-tunnel clients resolve the name through dnsmasq on 10.8.0.1.
+server {
+    listen 10.8.0.1:443 ssl;
+    server_name {{ private_checklist_domain }};
+
+    root  {{ private_checklist_docroot }};
+    index index.html;
+
+    access_log /var/log/nginx/{{ private_checklist_domain }}-ssl-access.log;
+    error_log  /var/log/nginx/{{ private_checklist_domain }}-ssl-error.log;
+
+    ssl_certificate_key     /etc/letsencrypt/live/{{ private_checklist_domain }}/privkey.pem;
+    ssl_certificate         /etc/letsencrypt/live/{{ private_checklist_domain }}/fullchain.pem;
+    ssl_trusted_certificate /etc/letsencrypt/live/{{ private_checklist_domain }}/chain.pem;
+
+    {% for key, value in combined_headers.items() -%}
+        add_header  {{ key }} "{{ value }}"  always;
+    {% endfor %}
+
+    auth_basic "Private";
+    auth_basic_user_file {{ private_checklist_htpasswd }};
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+}

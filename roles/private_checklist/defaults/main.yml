@@ -1,0 +1,21 @@
+---
+# WireGuard peer plan for the private checklist. The address is fixed per
+# device name, so a peer that is removed and re-added later keeps its address
+# and the server-side AllowedIPs stays a single /32. The four logins are the
+# same four names: mark-debian (tested first), mark-android, mark-windows-pc
+# and mark-windows-laptop.
+private_checklist_peer_addresses:
+  mark-debian: 10.8.0.2
+  mark-android: 10.8.0.3
+  mark-windows-pc: 10.8.0.4
+  mark-windows-laptop: 10.8.0.5
+
+private_checklist_wg_interface: wg0
+private_checklist_wg_address: 10.8.0.1
+private_checklist_wg_listen_port: 51820
+private_checklist_domain: prive.markmeijerman.nl
+private_checklist_docroot: "{{ websites_root }}/prive-checklist"
+private_checklist_htpasswd: /etc/nginx/.htpasswd-private
+# The interface ufw's explicit port-53 deny is scoped to. On vps1 that is
+# eth0; taken from the facts so a renamed interface does not leave DNS open.
+private_checklist_public_interface: "{{ ansible_default_ipv4.interface | default('eth0') }}"
