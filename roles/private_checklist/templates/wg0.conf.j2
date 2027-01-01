@@ -1,0 +1,18 @@
+# Managed by Ansible: roles/private_checklist.
+# Split tunnel: clients route only 10.8.0.0/24 here, so there is no PostUp or
+# PostDown and nothing that touches the existing ufw/iptables set.
+[Interface]
+Address = {{ private_checklist_wg_address }}/24
+ListenPort = {{ private_checklist_wg_listen_port }}
+PrivateKey = {{ private_checklist_wg_private_key }}
+{% for peer in private_checklist_peers | default([]) %}
+{% if peer.pubkey | default('') | length > 0 %}
+
+[Peer]
+# {{ peer.name }} -> {{ private_checklist_peer_addresses[peer.name] }}/32
+# AllowedIPs is the peer's own address only: the server never routes the
+# internet through a client, and a peer cannot claim another device's address.
+PublicKey = {{ peer.pubkey }}
+AllowedIPs = {{ private_checklist_peer_addresses[peer.name] }}/32
+{% endif %}
+{% endfor %}

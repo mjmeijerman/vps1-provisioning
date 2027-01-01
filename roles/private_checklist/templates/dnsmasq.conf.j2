@@ -1,0 +1,12 @@
+# Internal DNS for the private checklist. WireGuard only: dnsmasq binds
+# 10.8.0.1 and nothing else, has no upstream resolvers and knows one name.
+interface={{ private_checklist_wg_interface }}
+listen-address={{ private_checklist_wg_address }}
+bind-interfaces
+# dnsmasq otherwise adds the loopback listeners by default; the spec is one
+# address only, so keep lo out.
+except-interface=lo
+port=53
+no-resolv
+no-hosts
+host-record={{ private_checklist_domain }},{{ private_checklist_wg_address }}

@@ -68,6 +68,7 @@ Checks that need no vault, and no host:
 | MariaDB | `HanXHX.mysql` | |
 | Docker | `install_docker` | Docker Engine + compose v2 from Docker's repository |
 | Bakmark staging | `install_docker` + `webserver` | container on `127.0.0.1:8090`, nginx in front |
+| Private checklist | `private_checklist` | `prive.markmeijerman.nl` only on WireGuard `wg0` (`10.8.0.1:443`), DNS `10.8.0.1` |
 
 Every role is in `roles/`. Nothing is installed from Galaxy except collections,
 so `ansible.cfg` has no `roles-galaxy/` on its `roles_path` and there is nothing
@@ -375,6 +376,127 @@ One certificate carries all four names: `bouwplaatsai.nl` requests
 `cert_domains: [bouwplaatsai.nl, www.bouwplaatsai.nl, aibouwplaatsachterhoek.nl,
 www.aibouwplaatsachterhoek.nl]` into `live/bouwplaatsai.nl`, and the alias entry
 points at that lineage with `cert_name: bouwplaatsai.nl`.
+
+
+### Private checklist (`prive.markmeijerman.nl`)
+
+`private_checklist` prepares the server side of plan B, phase 1. There is no
+checklist content in the repository and none on the box: the document root
+`/home/websites/prive-checklist` exists but is empty until Mark uploads the
+files over ssh/sudo, and until then a request after login answers 403/404.
+
+Access path:
+
+- **WireGuard** — only `wg0`, address `10.8.0.1/24`, UDP 51820. No PostUp or
+  PostDown, so the existing ufw/iptables set is untouched; split tunnel means
+  clients route only `10.8.0.0/24`. Server key generated on the box at
+  `/etc/wireguard/server.key` (0600 root), public key at
+  `/etc/wireguard/server.pub`; neither is in the repository. Peer public keys
+  are added to `private_checklist_peers` in
+  `group_vars/production/private_checklist.yml`; peers without a key are left
+  out. Address plan: `mark-debian` 10.8.0.2, `mark-android` 10.8.0.3,
+  `mark-windows-pc` 10.8.0.4, `mark-windows-laptop` 10.8.0.5 (each peer's
+  AllowedIPs is its own /32).
+- **Internal DNS** — `dnsmasq` on `10.8.0.1:53` only (`bind-interfaces`,
+  `interface=wg0`, `no-resolv`, `no-hosts`), answering only
+  `host-record=prive.markmeijerman.nl,10.8.0.1`. A systemd drop-in makes
+  dnsmasq start after `wg-quick@wg0` at boot. Public port 53 stays closed: the
+  incoming default is deny, there is no allow rule for 53, and ufw has an
+  explicit interface-scoped deny on the public interface. `DNSMASQ_EXCEPT=lo`
+  in `/etc/default/dnsmasq` keeps dnsmasq out of the system resolver: the
+  package otherwise registers `127.0.0.1` with resolvconf, and this instance
+  has no upstream (`no-resolv`) and does not listen on loopback, so that
+  record breaks the box's own DNS. The role also removes an existing
+  `lo.dnsmasq` resolvconf record.
+- **ufw** — adds `51820/udp` (ufw applies rules to IPv4 and IPv6) and
+  `allow in on wg0` (all ports on wg0; wg0 only carries peers whose key is in
+  `wg0.conf`). No other port is opened.
+- **HTTPS** — the vhost listens on `10.8.0.1:443` only, with basic auth
+  (`/etc/nginx/.htpasswd-private`, 0640 root:www-data). Four separate logins:
+  `mark-debian`, `mark-android`, `mark-windows-pc`, `mark-windows-laptop`, so
+  one device can be revoked without touching the others. Their bcrypt hashes
+  live vault-encrypted in `group_vars/production/private_checklist_vault.yml`
+  (`private_checklist_users`); the plaintext was written once, root-only, to
+  `/root/private-checklist-passwords.txt` on the box and is not in the
+  repository, logs or reports. Mark can read it with `sudo cat
+  /root/private-checklist-passwords.txt`, hand out each device's line and then
+  keep or delete the file.
+- **Public ports** — port 80 (IPv4 and IPv6) matches this name and serves only
+  `/.well-known/acme-challenge/` from `/var/www`, 404 for everything else, no
+  redirect and no content. Public 443 has no server block for this name. A
+  `default_server` on :443 (snakeoil certificate) returns 404 for unknown
+  Server Names, including this one; before that block existed nginx fell back
+  to the first :443 vhost (`analytics.bakmark.nl`) and answered 200 with
+  another site's page. It has no auth and no private content.
+
+**Setting `mark-debian`'s local login.** From the repository root:
+
+    make set-private-checklist-password
+    # or: scripts/private-checklist-set-password
+
+The helper runs locally and interactively (no network, no box access). It
+asks twice for the new passphrase with no echo, refuses an empty, shorter
+than 16 characters or mismatched entry with a non-zero exit, hashes with
+bcrypt cost 12 in memory, decrypts
+`group_vars/production/private_checklist_vault.yml` in memory (vault password
+from `~/.ansible/vault-pass-vps1`, or `--vault-password-file <path>`), keeps
+only `mark-debian` active with the new hash and deactivates the other three
+logins by removing them from `private_checklist_users`. The vault file is
+written back encrypted and atomically with its mode preserved; no plaintext
+temporary file is made and nothing prints the passphrase or a hash. It only
+prints which login is active and which ones were deactivated. The role renders
+`htpasswd.j2` from the active entries only and asserts that at least one
+active login remains, so a deactivated device produces no line at all. No task
+writes a plaintext passphrase file to the box (the one-time
+`/root/private-checklist-passwords.txt` on the box is from the earlier setup
+and is removed later with separate permission).
+
+Run the helper on a branch: the change belongs in the vault file and lands the
+normal way (commit without showing secrets, pull request, then a separate
+`make provision-prod-dry` and `make provision-prod`), so it survives a
+re-provision. The old web passphrases for the four logins stay valid until
+that provision runs.
+
+**Certificate: HTTP-01, not DNS-01.** The zone is at mijn.host, certbot on the
+box has only the standalone and webroot plugins, and there is no mijn.host API
+token, so DNS-01 cannot be automated here. The certificate for
+`prive.markmeijerman.nl` is requested once with `certbot certonly --webroot
+--webroot-path /var/www` (guarded by `creates:` on
+`/etc/letsencrypt/live/prive.markmeijerman.nl/cert.pem`). Automatic renewal
+uses the existing `certbot.timer` and deploy hook
+`/etc/letsencrypt/renewal-hooks/deploy/01-reload-nginx`; the port-80 block above
+is what answers the HTTP-01 challenge. This is a documented deviation from
+DNS-01.
+
+**Rollback** (all of it is safe to reverse; the live preparation stays in
+place for Mark):
+
+    # vhost + certificate
+    sudo rm /etc/nginx/sites-enabled/prive.markmeijerman.nl.conf \
+            /etc/nginx/sites-available/prive.markmeijerman.nl.conf
+    sudo nginx -t && sudo systemctl reload nginx
+    sudo certbot delete --cert-name prive.markmeijerman.nl
+    # dnsmasq
+    sudo systemctl disable --now dnsmasq
+    sudo rm /etc/dnsmasq.d/private-checklist.conf \
+            /etc/systemd/system/dnsmasq.service.d/10-private-checklist-wg0.conf
+    sudo systemctl daemon-reload
+    sudo sed -i '/^DNSMASQ_EXCEPT=lo$/d' /etc/default/dnsmasq
+    # WireGuard
+    sudo systemctl disable --now wg-quick@wg0
+    sudo rm -f /etc/wireguard/wg0.conf /etc/wireguard/server.key /etc/wireguard/server.pub
+    # ufw rules the role added
+    sudo ufw delete allow 51820/udp
+    sudo ufw delete allow in on wg0
+    sudo ufw delete deny in on eth0 to any port 53
+    # password file and empty docroot
+    sudo rm -f /root/private-checklist-passwords.txt /etc/nginx/.htpasswd-private
+    sudo rmdir /home/websites/prive-checklist
+
+Then revert the `private_checklist` role, its two group_vars files, the
+`playbook.yml` entry and this section in the PR. Note that removing the :443
+`default_server` restores the old fallback to `analytics.bakmark.nl` for
+unknown names; leave that block in place or replace it deliberately.
 
 
 ## Mail

@@ -1,0 +1,23 @@
+---
+# Private checklist on vps1 (plan B, phase 1): server preparation only.
+#
+# Reachable only through WireGuard wg0 (split tunnel: clients route only
+# 10.8.0.0/24), internal DNS on 10.8.0.1 and HTTPS with basic auth on
+# 10.8.0.1:443. The public port-80 block serves only HTTP-01 and public :443
+# serves no content or login for this name.
+#
+# Peers are added here as public keys arrive, one per device login:
+#   - name: mark-debian
+#     pubkey: <WireGuard public key>
+# A peer without a pubkey (or with an empty string) is left out of wg0.conf.
+# The address plan is fixed in roles/private_checklist/defaults/main.yml:
+# mark-debian 10.8.0.2, mark-android 10.8.0.3, mark-windows-pc 10.8.0.4,
+# mark-windows-laptop 10.8.0.5.
+private_checklist_peers:
+  - name: mark-debian
+    pubkey: "t7kGK++TUYZZcj/RH6fkpQjqqmri/r33YYWAC2KTwgU="
+
+# The four per-device bcrypt hashes live vault-encrypted in
+# group_vars/production/private_checklist_vault.yml (private_checklist_users).
+# Their plaintext was written once on the box, root-only, at
+# /root/private-checklist-passwords.txt and is not in this repository.

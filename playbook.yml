@@ -66,6 +66,10 @@
   become: true
 
   roles:
+    # Before webserver: the private checklist wg0 interface must exist before
+    # its vhost binds 10.8.0.1:443. nginx itself is installed by f500.nginx in
+    # the first play; the role requests its own HTTP-01 certificate.
+    - private_checklist
     - webserver
     - geerlingguy.certbot
     - lets_encrypt

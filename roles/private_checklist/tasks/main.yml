@@ -1,0 +1,278 @@
+---
+# Server side of the private checklist (plan B, phase 1): WireGuard wg0,
+# internal DNS on 10.8.0.1, an HTTP-01 certificate and a private nginx vhost
+# that listens only on 10.8.0.1:443. Nothing of the checklist itself is
+# uploaded here, no client keys are generated and no plaintext password lives
+# in the repository: the four bcrypt hashes are in the vault file
+# group_vars/production/private_checklist_vault.yml, and the plaintext was
+# written once on the box to /root/private-checklist-passwords.txt.
+
+- name: Install WireGuard tools and dnsmasq
+  ansible.builtin.apt:
+    name:
+      - wireguard-tools
+      - dnsmasq
+    state: present
+
+- name: Create /etc/wireguard
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Check for the WireGuard server key
+  ansible.builtin.stat:
+    path: /etc/wireguard/server.key
+    get_checksum: false
+  register: private_checklist_wg_key_stat
+
+# The server key is generated on the box on the first run and never leaves
+# it except through this template. no_log keeps it out of the output and out
+# of --diff.
+- name: Generate the WireGuard server key
+  ansible.builtin.shell:
+    cmd: umask 077 && wg genkey > /etc/wireguard/server.key
+    creates: /etc/wireguard/server.key
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Keep the WireGuard server key root-only
+  ansible.builtin.file:
+    path: /etc/wireguard/server.key
+    owner: root
+    group: root
+    mode: "0600"
+  when: not ansible_check_mode
+
+- name: Write the WireGuard server public key
+  ansible.builtin.shell:
+    cmd: wg pubkey < /etc/wireguard/server.key > /etc/wireguard/server.pub
+    creates: /etc/wireguard/server.pub
+  when: not ansible_check_mode
+
+- name: Read the WireGuard server key
+  ansible.builtin.slurp:
+    src: /etc/wireguard/server.key
+  register: private_checklist_wg_key
+  when: not ansible_check_mode or private_checklist_wg_key_stat.stat.exists
+  no_log: true
+
+- name: Hold the WireGuard server key for the template
+  ansible.builtin.set_fact:
+    private_checklist_wg_private_key: >-
+      {{ (private_checklist_wg_key.content | b64decode | trim)
+         if (private_checklist_wg_key.content is defined)
+         else 'check-mode-no-server-key-yet' }}
+  no_log: true
+
+- name: Validate the WireGuard peer plan
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.name in private_checklist_peer_addresses
+    quiet: true
+  loop: >-
+    {{ private_checklist_peers | default([])
+       | selectattr('pubkey', 'defined') | rejectattr('pubkey', 'equalto', '') | list }}
+  loop_control:
+    label: "{{ item.name | default('?') }}"
+
+- name: Write wg0.conf
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: "/etc/wireguard/{{ private_checklist_wg_interface }}.conf"
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart WireGuard
+  no_log: true
+
+- name: Enable and start wg-quick@wg0
+  ansible.builtin.service:
+    name: "wg-quick@{{ private_checklist_wg_interface }}"
+    enabled: true
+    state: started
+  # In check mode the apt task above installed nothing, so the unit does not
+  # exist yet and the service module would fail looking it up.
+  when: not ansible_check_mode
+
+- name: Write the private checklist dnsmasq config
+  ansible.builtin.template:
+    src: dnsmasq.conf.j2
+    dest: /etc/dnsmasq.d/private-checklist.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart dnsmasq
+
+# dnsmasq binds 10.8.0.1, which only exists once wg0 is up. Without this
+# ordering a reboot can start dnsmasq before wg-quick and leave it dead.
+- name: Create the dnsmasq systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/dnsmasq.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Make dnsmasq wait for wg0 at boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/dnsmasq.service.d/10-private-checklist-wg0.conf
+    content: |
+      [Unit]
+      After=wg-quick@wg0.service
+      Wants=wg-quick@wg0.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: private_checklist_dnsmasq_dropin
+  notify: Reload systemd
+  # check mode creates no directory above, so copying into it would fail.
+  when: not ansible_check_mode
+
+- name: Enable and start dnsmasq
+  ansible.builtin.service:
+    name: dnsmasq
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+# The dnsmasq package registers 127.0.0.1 with resolvconf by default. This
+# instance must not answer the system resolver: it has no upstream (no-resolv)
+# and deliberately excludes lo, so a 127.0.0.1 record leaves the box unable to
+# resolve anything. DNSMASQ_EXCEPT=lo stops start_resolvconf from adding it;
+# the record the package already created is removed here.
+- name: Keep dnsmasq out of the system resolver
+  ansible.builtin.lineinfile:
+    path: /etc/default/dnsmasq
+    regexp: '^DNSMASQ_EXCEPT='
+    line: DNSMASQ_EXCEPT=lo
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check the resolver records
+  ansible.builtin.command: resolvconf -l
+  register: private_checklist_resolvconf
+  changed_when: false
+  check_mode: false
+
+- name: Remove dnsmasq's loopback resolver record
+  ansible.builtin.shell:
+    cmd: resolvconf -d lo.dnsmasq && resolvconf -u
+  when: "'# resolv.conf from lo.dnsmasq' in private_checklist_resolvconf.stdout"
+  changed_when: true
+
+# The firewall additions stay narrow: UDP 51820 for the tunnel itself, and
+# everything on wg0 (which only carries peers whose public key is in wg0.conf).
+# The explicit deny on the public interface keeps port 53 closed even if a
+# future dnsmasq change widens its listen address; it is interface-scoped so
+# the allow rule on wg0 still lets the tunnel resolve.
+- name: Allow WireGuard on UDP 51820
+  community.general.ufw:
+    rule: allow
+    port: "{{ private_checklist_wg_listen_port }}"
+    proto: udp
+
+- name: Allow traffic from the WireGuard interface
+  community.general.ufw:
+    rule: allow
+    interface: "{{ private_checklist_wg_interface }}"
+    direction: in
+
+- name: Keep DNS closed on the public interface
+  community.general.ufw:
+    rule: deny
+    interface: "{{ private_checklist_public_interface }}"
+    direction: in
+    port: "53"
+
+- name: Create the private checklist document root
+  ansible.builtin.file:
+    path: "{{ private_checklist_docroot }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Assert at least one private checklist login remains active
+  ansible.builtin.assert:
+    that:
+      - private_checklist_active_users | length > 0
+    fail_msg: >-
+      private_checklist_users in the vault has no active login with a hash;
+      refusing to render an htpasswd file that would lock every device out.
+
+# Only active logins are rendered; a deactivated or removed entry produces no
+# line at all. Nothing here ever writes a plaintext password file to the box.
+- name: Render the private checklist htpasswd file
+  ansible.builtin.template:
+    src: htpasswd.j2
+    dest: "{{ private_checklist_htpasswd }}"
+    owner: root
+    group: "{{ nginx_group }}"
+    mode: "0640"
+  no_log: true
+
+- name: Check for the private checklist certificate
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ private_checklist_domain }}/cert.pem"
+    get_checksum: false
+  register: private_checklist_cert
+
+# HTTP-01 needs the name on port 80 before the certificate exists. The first
+# vhost therefore serves only the ACME path and 404 for everything else.
+- name: Write the ACME-only vhost before the certificate exists
+  ansible.builtin.template:
+    src: http-only.conf.j2
+    dest: "/etc/nginx/sites-available/{{ private_checklist_domain }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not private_checklist_cert.stat.exists
+  register: private_checklist_http_conf
+
+- name: Enable the private checklist vhost
+  ansible.builtin.file:
+    src: "/etc/nginx/sites-available/{{ private_checklist_domain }}.conf"
+    dest: "/etc/nginx/sites-enabled/{{ private_checklist_domain }}.conf"
+    state: link
+  when: not ansible_check_mode
+
+# Reload now, not in a handler: certbot runs in this same play and the
+# challenge must already be answerable on port 80.
+- name: Reload nginx for the ACME-only vhost
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded
+  when: private_checklist_http_conf is changed and not ansible_check_mode
+
+- name: Request the private checklist certificate
+  ansible.builtin.command: >-
+    certbot certonly --webroot --webroot-path {{ nginx_www_dir }}
+    --noninteractive --agree-tos --email {{ certbot_admin_email }}
+    -d {{ private_checklist_domain }}
+  args:
+    creates: "/etc/letsencrypt/live/{{ private_checklist_domain }}/cert.pem"
+  when: not private_checklist_cert.stat.exists
+
+# The final vhost carries the port-80 block as well, so an existing
+# certificate is served without a second request, the 10.8.0.1:443 server and
+# the empty 443 catch-all for unknown names.
+- name: Write the private checklist vhost
+  ansible.builtin.template:
+    src: vhost.conf.j2
+    dest: "/etc/nginx/sites-available/{{ private_checklist_domain }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: private_checklist_vhost
+
+- name: Reload nginx for the private checklist vhost
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded
+  when: private_checklist_vhost is changed and not ansible_check_mode

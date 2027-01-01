@@ -1,0 +1,21 @@
+# Temporary vhost while the certificate does not exist yet: port 80 serves the
+# ACME HTTP-01 path only and answers 404 everywhere else. No redirect, no
+# content, no login. Replaced by vhost.conf.j2 after certbot succeeds.
+server {
+    listen      80;
+    listen      [::]:80;
+    server_name {{ private_checklist_domain }};
+
+    location /.well-known/acme-challenge/ {
+        root {{ nginx_www_dir }};
+        log_not_found off;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 404;
+    }
+
+    access_log /var/log/nginx/{{ private_checklist_domain }}-access.log;
+    error_log  /var/log/nginx/{{ private_checklist_domain }}-error.log;
+}

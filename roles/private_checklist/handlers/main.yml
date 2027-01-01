@@ -1,0 +1,18 @@
+---
+
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart dnsmasq
+  ansible.builtin.service:
+    name: dnsmasq
+    state: restarted
+  # In check mode the package was not installed, so the unit does not exist.
+  when: not ansible_check_mode
+
+- name: Restart WireGuard
+  ansible.builtin.service:
+    name: "wg-quick@{{ private_checklist_wg_interface }}"
+    state: restarted
+  when: not ansible_check_mode
